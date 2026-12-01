@@ -1,4 +1,4 @@
-/* Student UI with original Supabase authentication, RPC verification and lifecycle sync. */
+/* Student UI: anonymous registration, QR presentation and lifecycle sync. */
 (() => {
   "use strict";
   const ui = window.StampTourUI.create("student");
@@ -109,7 +109,7 @@
     const qrDesc = sConf.qrModalDesc || "부스 운영진에게 화면을 보여주시면 실시간으로 도장이 적립돼요.";
     const copyright = fConf.copyright || "";
 
-    return `<article class="ft-phone">${statusbar()}<header class="ft-header">${brand()}<button type="button" class="ft-avatar-button cursor-interaction" data-action="student-login" aria-label="학생 계정 전환">${E(state.studentName.slice(1, 2) || "나")}</button></header><main class="ft-content">${state.studentTab === "main" ? `<section class="ft-hero"><p class="ft-eyebrow">${E(heroSubtitle)}</p><h1>${heroTitle}</h1><span class="ft-hero-sticker" aria-hidden="true">${heroSticker}</span></section>${progress()}` : ""}<nav class="ft-tabs" role="tablist" aria-label="학생 메뉴">${[
+    return `<article class="ft-phone ft-student-app">${statusbar()}<header class="ft-header">${brand()}<button type="button" class="ft-avatar-button cursor-interaction" data-action="student-login" aria-label="학생 계정 전환">${E(state.studentName.slice(1, 2) || "나")}</button></header><main class="ft-content">${state.studentTab === "main" ? `<section class="ft-hero"><p class="ft-eyebrow">${E(heroSubtitle)}</p><h1>${heroTitle}</h1><span class="ft-hero-sticker" aria-hidden="true">${heroSticker}</span></section>${progress()}` : ""}<nav class="ft-tabs" role="tablist" aria-label="학생 메뉴">${[
       ["main", tabMain],
       ["ranking", tabRanking],
       ["clubs", tabClubs],
@@ -120,7 +120,24 @@
       )
       .join(
         "",
-      )}</nav><div role="tabpanel" id="ft-student-tab-panel" aria-labelledby="ft-student-tab-${state.studentTab}">${state.studentTab === "ranking" ? studentRanking() : state.studentTab === "clubs" ? clubRanking() : stampGrid()}</div></main>${state.studentTab === "main" ? `<div class="ft-bottom"><button type="button" class="ft-primary cursor-interaction" data-action="present-qr">${I("qr-code")}${E(scanBtn)}</button><p class="ft-small-note" style="text-align:center;margin:6px 0 0">${E(qrDesc)}</p></div>` : ""}<footer class="ft-student-footer"><button type="button" class="ft-link-button cursor-interaction" data-action="credits" aria-haspopup="dialog">${E(creditsLabel)}</button><p class="ft-small-note">${E(copyright)}</p></footer></article>`;
+      )}</nav><div role="tabpanel" id="ft-student-tab-panel" aria-labelledby="ft-student-tab-${state.studentTab}">${state.studentTab === "ranking" ? studentRanking() : state.studentTab === "clubs" ? clubRanking() : stampGrid()}</div></main><div class="ft-bottom ft-student-qr-dock"><button type="button" class="ft-primary cursor-interaction" data-action="present-qr">${I("qr-code")}${E(scanBtn)}</button><p class="ft-small-note" style="text-align:center;margin:6px 0 0">${E(qrDesc)}</p></div><footer class="ft-student-footer"><button type="button" class="ft-link-button cursor-interaction" data-action="credits" aria-haspopup="dialog">${E(creditsLabel)}</button><p class="ft-small-note">${E(copyright)}</p></footer></article>`;
+  }
+
+  // Reserve the actual dock height, including wrapped text and device safe areas.
+  let qrDockObserver = null;
+  function syncQrDock() {
+    qrDockObserver?.disconnect();
+    const dock = panel.querySelector(".ft-student-qr-dock");
+    if (!dock) return;
+    const measure = () => {
+      const height = Math.ceil(dock.getBoundingClientRect().height);
+      if (height) panel.style.setProperty("--ft-qr-dock-height", `${height}px`);
+    };
+    measure();
+    if (window.ResizeObserver) {
+      qrDockObserver = new window.ResizeObserver(measure);
+      qrDockObserver.observe(dock);
+    }
   }
 
   // ---------------------------------------------------------
@@ -128,8 +145,10 @@
   // ---------------------------------------------------------
   let qrPollingTimer = null;
   let qrPollingTimeout = null;
+  let qrPollingVersion = 0;
 
   function stopQrPolling() {
+    ++qrPollingVersion;
     if (qrPollingTimer) { clearInterval(qrPollingTimer); qrPollingTimer = null; }
     if (qrPollingTimeout) { clearTimeout(qrPollingTimeout); qrPollingTimeout = null; }
   }
@@ -158,12 +177,15 @@
 
   function startQrPolling() {
     stopQrPolling();
-    const prevCount = state.stamps ? state.stamps.length : 0;
-
+    const current = activeStudent, ticket = qrPollingVersion;
+    const prevCount = state.stamps.length;
+    let checking = false;
     qrPollingTimer = setInterval(async () => {
-      if (!activeStudent) return;
+      if (checking || !current || current !== activeStudent || ticket !== qrPollingVersion) return;
+      checking = true;
       try {
-        const freshStamps = await service.studentStamps(activeStudent.id);
+        const freshStamps = await service.studentStamps(current.id);
+        if (current !== activeStudent || ticket !== qrPollingVersion) return;
         const known = new Set(booths.map(b => b.id));
         const currentValidStamps = [...new Set(freshStamps.map(s => s.club_id).filter(id => known.has(id)))];
         
@@ -184,18 +206,21 @@
 
           toast("도장이 성공적으로 적립되었어요! 🎉");
 
+          const successTicket = qrPollingVersion;
           setTimeout(async () => {
-            closeModal(false);
-            await loadBoard();
-            if (state.studentTab === "ranking") await loadRanking();
-            else if (state.studentTab === "clubs") await loadClubRanking();
+            if (current !== activeStudent || successTicket !== qrPollingVersion) return;
+            await closeModal(false);
           }, 1400);
         }
-      } catch (_) {}
+      } catch (_) { /* 일시적 연결 실패는 다음 주기에 재시도합니다. */ }
+      finally { checking = false; }
     }, 1500);
 
-    // 60초 안전 타임아웃
-    qrPollingTimeout = setTimeout(() => stopQrPolling(), 60000);
+    qrPollingTimeout = setTimeout(() => {
+      stopQrPolling();
+      const status = document.getElementById("ft-qr-polling-status");
+      if (status) status.textContent = "자동 확인이 끝났어요. QR 창을 닫고 다시 열어 주세요.";
+    }, 60000);
   }
 
   function openStudentModal(kind) {
@@ -224,8 +249,10 @@
         </div>`
       );
 
+      const current = activeStudent, ticket = qrPollingVersion;
       setTimeout(() => {
         const qrEl = document.getElementById("ft-student-qr-container");
+        if (!qrEl || current !== activeStudent || ticket !== qrPollingVersion) return;
         if (qrEl && typeof window.QRCode === "function") {
           qrEl.innerHTML = "";
           new QRCode(qrEl, {
@@ -255,60 +282,16 @@
 
 
   const service = window.StampTourService;
-  let activeStudent = null, boardVersion = 0, rankingVersion = 0, clubRankingVersion = 0, verifying = false;
-  let camera = null, cameraStart = null, cameraVersion = 0, cameraVideo = null, cameraCleanup = Promise.resolve();
-
-  function stopCamera() {
-    ++cameraVersion;
-    const old = camera, pending = cameraStart, video = cameraVideo;
-    camera = null; cameraStart = null; cameraVideo = null;
-    video?.srcObject?.getTracks().forEach(track => track.stop());
-    if (!old) return cameraCleanup;
-    cameraCleanup = (async () => {
-      try { await pending; if (old.isScanning) await old.stop(); } catch (_) {}
-      try { old.clear(); } catch (_) {}
-    })();
-    return cameraCleanup;
-  }
-  async function startCamera() {
-    const token = ++cameraVersion;
-    const reader = root.querySelector("#ft-qr-reader");
-    const status = root.querySelector("#ft-camera-status");
-    await cameraCleanup;
-    if (token !== cameraVersion || !reader?.isConnected) return;
-    if (typeof window.Html5Qrcode !== "function") { if (status) status.textContent = "카메라를 불러오지 못했어요. 숫자 코드를 이용해 주세요."; return; }
-    const instance = new Html5Qrcode("ft-qr-reader");
-    camera = instance;
-    let detected = false;
-    try {
-      cameraStart = instance.start({ facingMode: "environment" }, { fps: 15, qrbox: { width: 230, height: 230 } }, async payload => {
-        if (detected || token !== cameraVersion || verifying) return;
-        detected = true;
-        closeModal();
-        try {
-          const parts = atob(payload).split(":");
-          if (parts.length !== 2) throw new Error("유효하지 않은 QR 코드예요.");
-          await verify(parts[0], parts[1]);
-        } catch (error) { toast(error.message || "유효하지 않은 QR 코드예요."); }
-      }, () => {});
-      await cameraStart;
-      const video = reader.querySelector("video");
-      if (token !== cameraVersion) {
-        video?.srcObject?.getTracks().forEach(track => track.stop());
-        try { await instance.stop(); instance.clear(); } catch (_) {}
-        return;
-      }
-      if (status?.isConnected) status.textContent = "부스의 QR 코드를 프레임 안에 맞춰 주세요.";
-      cameraVideo = video;
-    } catch (_) {
-      if (token === cameraVersion && status?.isConnected) status.textContent = "카메라를 켜지 못했어요. 권한을 확인하거나 숫자 코드를 이용해 주세요.";
-    }
-  }
-  async function loadBoard() {
+  let activeStudent = null, boardVersion = 0, rankingVersion = 0, clubRankingVersion = 0;
+  let pageLeaving = false;
+  async function loadBoard(refreshClubs = true) {
     if (!activeStudent) return false;
     const current = activeStudent, ticket = ++boardVersion;
     try {
-      const [clubs, stamps] = await Promise.all([service.clubs(), service.studentStamps(current.id)]);
+      const [clubs, stamps] = await Promise.all([
+        refreshClubs ? service.clubs() : Promise.resolve([...booths]),
+        service.studentStamps(current.id),
+      ]);
       if (current !== activeStudent || ticket !== boardVersion) return false;
       booths.splice(0, booths.length, ...clubs);
       const known = new Set(clubs.map(booth => booth.id));
@@ -327,6 +310,16 @@
       if (current === activeStudent && ticket === boardVersion) { state.error = error.message; render(); }
       return false;
     }
+  }
+  async function onModalClose() {
+    const wasQr = !!document.getElementById("ft-student-qr-container");
+    stopQrPolling();
+    if (!wasQr || !activeStudent || pageLeaving || document.visibilityState !== "visible") return;
+    const current = activeStudent;
+    await loadBoard(false);
+    if (current !== activeStudent) return;
+    if (state.studentTab === "ranking") await loadRanking();
+    else if (state.studentTab === "clubs") await loadClubRanking();
   }
   async function loadRanking() {
     if (!activeStudent) return;
@@ -361,29 +354,6 @@
       if (current === activeStudent && ticket === clubRankingVersion) { state.clubRankingLoading = false; render(); }
     }
   }
-  const responseMessage = status => ({
-    ALREADY_STAMPED: "이미 도장을 모은 부스예요.",
-    ERROR_EXPIRED_CODE: "만료된 코드예요. 부스에서 새 코드를 받아 주세요.",
-    ERROR_NOT_A_STUDENT: "학생 정보로 다시 로그인해 주세요.",
-    ERROR_UNAUTHORIZED: "로그인이 만료됐어요. 다시 로그인해 주세요.",
-  }[status] || "코드가 일치하지 않아요. 부스와 숫자를 확인해 주세요.");
-  async function verify(boothId, code) {
-    if (verifying) return;
-    if (!activeStudent) throw new Error("학생 정보를 먼저 등록해 주세요.");
-    if (!/^\d{6}$/.test(code || "") || !booths.some(booth => booth.id === boothId)) throw new Error("방문 부스와 6자리 숫자를 확인해 주세요.");
-    if (state.stamps.includes(boothId)) throw new Error(responseMessage("ALREADY_STAMPED"));
-    verifying = true;
-    try {
-      await service.studentLogin(activeStudent, true);
-      const status = await service.verifyStamp(boothId, code);
-      if (status !== "SUCCESS") throw new Error(responseMessage(status));
-      closeModal(false);
-      const fresh = await loadBoard();
-      toast(fresh ? "도장이 적립됐어요!" : "도장이 적립됐어요. 연결을 확인하고 도장판을 새로 불러와 주세요.");
-      if (state.studentTab === "ranking") await loadRanking();
-      else if (state.studentTab === "clubs") await loadClubRanking();
-    } finally { verifying = false; }
-  }
   async function submitForm(form) {
     const data = new FormData(form), error = form.querySelector(".ft-error");
     if (form.dataset.form === "student") {
@@ -401,15 +371,13 @@
       state.stamps = []; state.ranking = []; state.studentPodium = []; state.myRank = null; state.page = "app"; state.studentTab = "main";
       state.clubRanking = []; state.clubRankingLoading = false; state.clubRankingError = "";
       render(); await loadBoard(); toast(`${name}님, 투어를 시작해요!`);
-    } else if (form.dataset.form === "manual") {
-      await verify(String(data.get("booth") || ""), String(data.get("code") || "").trim());
     }
   }
   async function init() {
     activeStudent = service.savedStudent();
     if (!activeStudent) { state.page = "login"; state.ready = true; render(); return; }
     try {
-      await service.studentLogin(activeStudent, true);
+      await service.studentLogin(activeStudent);
       state.studentId = activeStudent.id; state.studentName = activeStudent.name;
       state.page = "app"; state.ready = true; render();
       await loadBoard();
@@ -420,8 +388,8 @@
     }
   }
   mount({
-    view: student, onSubmit: submitForm,
-    onModalClose: () => { stopCamera(); stopQrPolling(); },
+    view: student, onSubmit: submitForm, onRender: syncQrDock,
+    onModalClose,
     onRefresh: () => state.studentTab === "clubs" ? loadClubRanking() : loadRanking(),
     async onAction(action, button) {
       if (action === "student-tab") {
@@ -430,14 +398,13 @@
         if (state.studentTab === "ranking") await loadRanking();
         else if (state.studentTab === "clubs") await loadClubRanking();
       } else if (action === "student-login") {
-        if (verifying) { toast("도장 적립을 처리하고 있어요. 잠시 기다려 주세요."); return; }
-        await service.logout();
+        stopQrPolling();
         localStorage.removeItem("student_session");
         activeStudent = null; ++boardVersion; ++rankingVersion; ++clubRankingVersion;
         state.stamps = []; state.ranking = []; state.studentPodium = []; state.myRank = null; state.page = "login"; state.error = "";
         state.clubRanking = []; state.clubRankingLoading = false; state.clubRankingError = "";
         render();
-      } else if (["scan", "manual", "complete", "present-qr"].includes(action)) {
+      } else if (["complete", "present-qr"].includes(action)) {
         if (!booths.length && action !== "complete") { toast("부스 목록을 먼저 불러와 주세요."); return; }
         openStudentModal(action);
       } else if (action === "retry") {
@@ -453,6 +420,7 @@
       else if (state.studentTab === "clubs") await loadClubRanking();
     }
   });
-  window.addEventListener("pagehide", stopCamera);
+  window.addEventListener("pagehide", () => { pageLeaving = true; closeModal(false); qrDockObserver?.disconnect(); });
+  window.addEventListener("pageshow", () => { pageLeaving = false; syncQrDock(); });
   init();
 })();

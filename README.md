@@ -1,136 +1,139 @@
-# 🎪 페스티벌 스탬프 투어 시스템 (Festival Stamp Tour)
+# Festival Stamp Tour
 
-학교·동아리·기관 축제 및 행사를 위한 **부스 스캔 기반 실시간 QR 스탬프 투어 & 통합 관제 플랫폼**입니다.  
-Custom Stickerbook UI(`styles.css`), Vanilla JS, 그리고 Supabase(PostgreSQL, Auth, Realtime, RPC, RLS)를 기반으로 구축되었으며, **Supabase Free Tier 한도 내에서 대규모 동시 접속을 안정적으로 처리**하도록 최적화되어 있습니다.
+학교·동아리 행사를 위한 QR 스탬프 투어입니다. 학생은 학번·이름으로 참여하고, **부스 운영진이 학생 QR을 스캔하거나 학번을 입력해 도장을 지급**합니다.
 
----
+HTML/CSS/Vanilla JS와 Supabase(PostgreSQL, Auth, RPC, RLS, Realtime)를 사용합니다. 빌드 없이 정적 호스팅에 배포할 수 있습니다.
 
-## 🌟 주요 특징 및 아키텍처
+## 참여 및 운영 흐름
 
-### 1. 부스 스캔 중심 적립 엔진 (학생 카메라 권한 불필요)
-* **기존 방식의 문제 해결:** 수백 명의 학생이 동시에 카메라를 켜거나 인앱 브라우저(카카오톡, 인스타그램 등) 권한 차단으로 스캔에 실패하는 문제를 해결하기 위해 **부스 운영진 스캔 방식**을 채택했습니다.
-* **초경량 Auth & Rate Limit 방어:** 학생 로그인 시 불필요한 Supabase Auth 가입 대신 `register_student` RPC로 즉시 등록하며, 학생 화면의 Realtime 상시 구독을 제거하여 Free Tier 동시 접속 한도를 극대화했습니다.
+1. 학생이 학번·이름을 입력하면 `register_student` RPC가 프로필을 등록합니다. 학생용 Supabase Auth 계정이나 비밀번호는 만들지 않습니다.
+2. 학생 화면 하단의 고정 QR 버튼을 누르면 `STAMP:학번`이 표시됩니다. 도장판·학생 랭킹·동아리 랭킹 어디서든 스크롤 없이 QR을 열 수 있습니다. 학생 카메라는 사용하지 않습니다.
+3. 승인된 부스 운영진이 로그인해 QR을 스캔하거나 학번을 입력합니다. `booth_grant_stamp`가 담당 부스·권한·등록 학생을 확인하고 적립합니다.
+4. 학생은 QR 창을 연 동안 1.5초 간격으로 결과를 조회합니다. 이전 요청이 끝나기 전에는 다음 요청을 보내지 않으며, 성공·창 닫기·화면 이탈·60초 경과 시 중단합니다. 시간 초과 후에는 QR 창을 다시 열 수 있습니다. 화면이 보이는 상태에서 QR 창을 닫으면 도장 목록 RPC를 한 번 더 조회합니다. 성공 후 자동 닫기도 같은 경로를 사용하며 부스 목록은 재조회하지 않습니다. 페이지 이탈·숨김에서는 이 추가 요청을 생략하고 기존 화면 복귀 조회를 사용합니다.
+5. 학생 화면에서 도장판, 학생 TOP 20·본인 순위·시상대, 동아리 방문 랭킹을 확인합니다. 운영진·관리자 화면은 Realtime으로 적립 현황을 갱신합니다.
 
-### 2. 3계층 역할 분리 시스템
-* **L1 (학생 도장판 — `index.html` / `student.js`)**
-  - **내 스탬프 QR 제시:** 카메라를 켤 필요 없이 버튼 클릭 한 번으로 학생 고유 QR(`STAMP:학번`) 제시
-  - **1.5초 스마트 감지 폴링:** 부스 운영진이 스캔하는 즉시 학생 화면에서 성공 사운드·진동·컨페티 축하 연출과 함께 도장판 자동 반영
-  - **3단 탭 메뉴:** 도장판(부스별 스티커 카드 및 위치 뱃지) / 학생 랭킹(TOP 20 + 시상대) / 동아리 랭킹(인기 부스 + 시상대)
-  - **PWA & 인앱 브라우저 탈출 (`pwa-ui.js`, `webview-checker.js`):** 홈 화면 앱 설치 및 카카오톡/인스타 인앱 브라우저 감지 시 외부 브라우저 이동 안내
-* **L2 (부스 운영진 콘솔 — `booth.html` / `booth.js`)**
-  - **2단 지급 모드:** ① **카메라 스캔 모드**(연속 1초 QR 인식) / ② **학번 직접 입력 모드**(카메라 인식이 어렵거나 빛 반사가 심할 때 즉시 수동 지급)
-  - 누적 적립 학생 수 카운트 및 방금 적립된 학생 실시간 피드(최신 5건)
-  - **단일 기기 세션 제어 (1계정 1기기):** 다른 기기에서 로그인 시 기존 세션 자동 종료
-* **L3 (총괄 관리자 관제탑 — `admin.html` / `admin.js`)**
-  - 데스크톱/모바일 반응형 통합 관제 화면
-  - 실시간 지표 메트릭(총 도장 적립, 등록 부스, 참여 학생, 인증 실패 기록) 및 부스별 적립 현황
-  - 최근 인증 블랙박스 로그 스트리밍 및 전체 학생 랭킹 실시간 검색
-* **통합 보안 로그인 포털 (`portal.html` / `portal.js`)**
-  - L2(부스 담당자) / L3(총괄 관리자) 권한 선택 및 보안 세션 인증
+학생 순위는 도장 수 내림차순, 마지막 적립 시각 오름차순으로 계산합니다. 두 값이 같으면 공동 순위입니다. 동아리는 방문 학생 수가 같으면 공동 순위이며, 방문 0건은 순위 없이 표시합니다. 공개 학생 랭킹은 학번과 이름을 마스킹합니다.
 
-### 3. `config.js` 단일 파일 100% 동적 커스터마이징
-별도의 빌드 도구나 소스코드 수정 없이, 저장소를 포크한 뒤 **[`config.js`](./config.js) 단 하나의 파일만 수정**하면 다음 항목이 모든 화면과 검증 로직에 100% 자동 반영됩니다:
-- Supabase 프로젝트 연결 정보 (`supabase.url`, `supabase.anonKey`)
-- 학번 형식/자릿수 정규식 및 안내 문구 (`auth.studentIdPattern`, `auth.domain`)
-- 브라우저 탭 제목, 행사 명칭, 히어로 배너, 3단 탭 이름, 완주 축하 모달, 크레딧 문구
-- 부스별 Lucide 아이콘 오버라이드 (`boothIcons`)
+## 파일 구성
 
----
+| 파일 | 역할 |
+|---|---|
+| `index.html` / `student.js` | 학번·이름 참여, 도장판, QR 제시, 랭킹 |
+| `portal.html` / `portal.js` | 부스·관리자 로그인 |
+| `booth.html` / `booth.js` | QR 카메라 스캔·학번 직접 지급, 방문 수·최근 학생 |
+| `admin.html` / `admin.js` | 행사 지표, 최근 기록, 전체 학생 랭킹·검색 |
+| `app-service.js` | Supabase RPC·Auth·조회·구독 |
+| `ui-shared.js` / `styles.css` | 공통 UI·모달·스티커북 디자인 |
+| `config.js` / `supabase-init.js` | 행사·입력 규칙·연결 설정, 클라이언트 초기화 |
+| `schema.sql` | 신규 DB용 전체 테이블·함수·권한·정책·시드 |
+| `migrations/` | 과거 랭킹 기능 추가용 SQL. 신규 설치에는 사용하지 않음 |
+| `pwa-ui.js` / `webview-checker.js` | PWA 설치·인앱 브라우저 안내 |
+| `service-worker.js` / `manifest.json` | 정적 자산 캐시·설치 앱 정보 |
+| `tests/` | UI 통합 테스트·PostgreSQL 권한 테스트·랭킹 쿼리 테스트·검토 서버 |
 
-## 📁 폴더 및 파일 구조
+## 신규 Supabase 설치
 
-```text
-stamp-tour/
-├── assets/
-│   ├── icons/              # Favicon, Apple Touch Icon, PWA 192x192 / 512x512 아이콘
-│   └── vendor/             # 오프라인/로컬 호환 Lucide 아이콘 라이브러리 및 라이선스
-├── migrations/             # 점진적 DB 마이그레이션 SQL (랭킹/시상대 등)
-├── tests/                  # 통합 테스트 및 SQLite 기반 랭킹 쿼리 단위 테스트
-├── config.js               # ★ Supabase 키, 학번 규칙, 행사 명칭/문구, 아이콘 단일 설정 파일
-├── supabase-init.js        # config.js 기반 Supabase 클라이언트 초기화
-├── app-service.js          # Supabase RPC/Auth/Realtime 연동 서비스 레이어
-├── ui-shared.js            # 공통 Stickerbook UI 컴포넌트, 모달, 시상대, 탭 타이틀 동기화
-├── styles.css              # Custom Stickerbook 디자인 시스템 및 반응형 레이아웃
-├── pwa-ui.js               # PWA 설치 유도 및 서비스 워커 연동
-├── webview-checker.js      # 인앱 브라우저 감지 및 외부 브라우저 탈출 안내
-├── index.html / student.js # [L1] 학생용 도장판, QR 제시, 학생/동아리 랭킹
-├── booth.html / booth.js   # [L2] 부스 운영진 콘솔 (카메라 QR 스캐너 & 학번 직접 입력)
-├── admin.html / admin.js   # [L3] 총괄 관리자 실시간 관제탑 & 전체 랭킹 검색
-├── portal.html / portal.js # [공통] L2/L3 통합 로그인 포털
-├── schema.sql              # Supabase 전체 DB 스키마 (테이블, RPC, RLS, Realtime, 시드)
-├── manifest.json           # PWA 웹앱 매니페스트
-└── service-worker.js       # PWA 서비스 워커
-```
+1. Supabase 프로젝트를 만들고 SQL Editor에서 **`schema.sql` 전체를 실행**합니다. 신규 설치에는 `migrations` 실행이 필요하지 않습니다.
+2. 실행 전에 파일 하단의 `clubs` 시드를 행사 부스 ID·이름·위치로 바꿉니다. 스키마를 다시 실행하면 같은 ID의 시드 이름·위치도 갱신되므로, 운영 데이터가 있는 DB에서는 내용을 검토해야 합니다.
+3. Authentication → Users에서 운영진 계정을 생성합니다. 새 계정은 전달된 메타데이터와 관계없이 일반 권한 `L1`로 생성됩니다.
+4. Table Editor 또는 SQL Editor에서 해당 `public.users` 행을 직접 지정합니다.
+   - 부스: `role = 'L2'`, `is_approved = true`, `club_id = 실제 담당 부스 ID`.
+   - 관리자: `role = 'L3'`, `is_approved = true`. 관리자 관제에는 `club_id`가 필요하지 않습니다. 지급 RPC를 호출하려면 담당 부스가 있어야 합니다.
+5. 부스 계정 이메일은 `부스ID@festival.com`으로 만듭니다. 관리자 계정은 `admin@festival.com`, `teacher1@festival.com`처럼 여러 개 만들 수 있습니다. 역할·승인·담당 부스 변경은 관리 콘솔에서만 수행합니다. 미승인 부스는 로그인하면서 자동 승인되지 않습니다.
+6. 학생은 Auth를 사용하지 않으므로, 운영진 계정을 만든 뒤 Supabase의 일반 사용자 회원가입을 비활성화할 수 있습니다. 학생 참여에는 영향이 없습니다.
+7. `config.js`에 프로젝트 URL과 공개용 publishable/anon 키를 설정합니다. 서비스 역할 키나 DB 비밀번호는 프런트엔드에 넣지 않습니다.
 
----
+기존 버전 DB를 갱신할 경우에는 백업과 시드 내용을 확인한 뒤 전체 스키마 변경을 적용해야 합니다. 예전 랭킹 마이그레이션만으로 이번 권한 보호가 적용되지는 않습니다.
 
-## 🗄️ 데이터베이스 스키마 명세 (`schema.sql`)
+## 권한과 참여 방식
 
-### 1. 주요 테이블
-| 테이블명 | 설명 | 주요 컬럼 |
-| :--- | :--- | :--- |
-| `clubs` | 동아리/부스 기본 정보 | `club_id` (PK), `name`, `location`, `created_at` |
-| `users` | 학생 및 운영진 프로필·권한 | `id` (PK), `student_id` (Unique/Email), `name`, `role` (`L1`/`L2`/`L3`), `is_approved`, `club_id`, `active_session_id` |
-| `clubs_status` | 부스 상태 및 비상 코드 정보 | `club_id` (PK/FK), `current_otp`, `otp_expires_at`, `last_login_at` |
-| `stamps` | 학생별 부스 스탬프 적립 내역 | `id` (PK), `student_id`, `club_id` (FK), `created_at`, Unique(`student_id`, `club_id`) |
-| `stamp_logs` | 실시간 인증 시도 감사 로그 | `id` (PK), `student_id`, `club_id`, `status`, `created_at` |
+- 학생 등록·도장판·랭킹 RPC는 `anon`과 `authenticated`에 명시적으로 허용합니다. 학생은 Auth 세션 없이 참여합니다.
+- 브라우저의 사용자 프로필 INSERT와 역할·승인·담당 부스 UPDATE를 차단합니다. 승인된 운영진은 자신의 `active_session_id`만 갱신할 수 있습니다.
+- 도장·감사 로그의 직접 쓰기를 차단합니다. 적립은 승인된 운영진이 `booth_grant_stamp`로 수행하며, `(학생, 부스)` UNIQUE 제약과 `ON CONFLICT`로 중복 적립을 방지합니다. 학생은 먼저 참여 등록을 완료해야 합니다.
+- 부스는 자기 부스 적립 기록과 그 부스를 방문한 학생 이름을 읽습니다. 관리자는 전체 적립·학생·로그를 읽습니다. 학생의 도장판 조회는 전용 RPC를 사용합니다.
+- 예전 학생 OTP 적립 함수는 제거합니다. `clubs_status` 테이블은 기존 DB 호환용으로 남기며 브라우저 권한은 부여하지 않습니다.
+- 학번·이름 입력은 본인 인증 수단이 아닙니다. 같은 학번으로 다시 참여하면 학생 이름이 갱신되며, 학번을 아는 사람이 해당 도장판을 조회할 수 있습니다. 경품 수령의 본인 확인은 행사 운영 절차로 정합니다.
+- 운영진의 다른 기기 로그인 감지는 클라이언트의 Realtime·15초 주기 확인으로 동작합니다. 이를 서버에서 이전 Auth 토큰을 즉시 폐기하는 보장으로 해석해서는 안 됩니다.
 
-### 2. 핵심 RPC 함수 (PostgreSQL `SECURITY DEFINER`)
-* `register_student(p_student_id, p_name)`: Auth Rate Limit 없이 초경량 학생 세션 등록/갱신
-* `booth_grant_stamp(p_student_id)`: 부스 운영진(L2/L3) 권한 검증 후 학생 QR(`STAMP:학번`) 또는 학번에 대해 원자적 스탬프 지급 및 중복 차단
-* `get_student_stamps(p_student_id)`: 학생 본인의 도장 적립 내역 조회
-* `get_stamp_leaderboard(p_limit)` / `get_my_rank(p_student_id)`: 개인정보가 마스킹(`201**`, `홍*동`)된 실시간 학생 랭킹 및 본인 순위 조회
-* `get_club_leaderboard()` / `get_stamp_podium()`: 동아리별 방문 학생 수 공동 순위 및 학생 1~3위 시상대 집계
+## 행사 커스텀
 
----
+`config.js`에서 행사명, 화면 문구, 크레딧, 학번 입력 규칙, 부스 아이콘을 설정합니다. 아이콘 맵의 키는 DB의 `club_id`와 정확히 같아야 합니다.
 
-## 🚀 포크 후 배포 및 새 Supabase 이전 가이드
-
-이 저장소를 다른 GitHub 조직으로 포크(Fork)하여 새로운 행사에 투입할 때는 아래 순서만 진행하면 됩니다.
-
-### 1. 새 Supabase 프로젝트 세팅
-1. [Supabase](https://supabase.com)에서 새 프로젝트를 생성합니다.
-2. 대시보드의 **SQL Editor**에 [`schema.sql`](./schema.sql) 전체 내용을 복사해 붙여넣고 **RUN**을 실행합니다.
-   - 필요에 따라 파일 하단의 `INSERT INTO public.clubs` 시드 구문을 실제 행사 부스 목록으로 수정한 뒤 실행하세요.
-3. **운영진(L2) 및 관리자(L3) 계정 생성:**
-   - `Authentication -> Users -> Add user`에서 계정을 생성합니다 (예: 총괄 관리자 `admin@festival.com`, `teacher1@festival.com` 등 여러 관리자 계정 생성 가능, 부스 `booth-01@festival.com`).
-   - `Table Editor -> public.users` 테이블에서 관리자 계정의 `role`을 `'L3'`로, 각 부스 계정의 `role`을 `'L2'` 및 `club_id`를 담당 부스 ID(예: `'booth-01'`)로 지정합니다 (`is_approved = true`).
-   - 총괄 관리자 로그인 화면에서는 기본 `admin` 외에도 등록된 관리자 ID(`teacher1` 등)를 입력해 여러 관리자가 서로 튕기지 않고 동시 접속할 수 있습니다.
-
-### 2. `config.js` 설정 수정
-[`config.js`](./config.js) 상단의 설정값을 본인 환경에 맞게 수정합니다:
 ```javascript
-window.APP_CONFIG = {
-  supabase: {
-    url: "https://your-new-project.supabase.co/",
-    anonKey: "your-new-publishable-anon-key"
-  },
-  auth: {
-    domain: "@festival.com",
-    studentIdPattern: "^\\d{4,8}$", // 학교 학번 자릿수/규칙에 맞게 조정
-    studentIdPlaceholder: "학번을 입력하세요 (예: 20101)",
-    studentIdHelp: "4~8자리 숫자 학번"
-  },
-  festival: {
-    title: "우리 학교 동아리 발표회",
-    ...
-  }
-};
+auth: {
+  domain: "@festival.com",
+  studentIdPattern: "^\\d{5}$",
+  studentIdPlaceholder: "5자리 학번을 입력하세요",
+  studentIdHelp: "5자리 숫자 학번"
+}
 ```
-*(선택 사항: 앱 아이콘과 홈 화면 설치 이름을 바꾸려면 `manifest.json`과 `assets/icons/` 이미지를 교체하세요.)*
 
-### 3. 배포 및 테스트
-별도의 빌드 과정 없이 **GitHub Pages, Cloudflare Pages, Vercel, Netlify** 등 정적 호스팅에 연결하면 즉시 서비스됩니다.
+프런트의 학번 패턴은 행사 입력 안내·검증용입니다. DB의 학생 RPC는 영문·숫자 4~10자리와 이름 1~20자를 허용합니다. DB에서도 정확히 5자리만 허용하려면 `schema.sql`의 등록·지급 함수 검증을 함께 변경해야 합니다. 학생 저장에 쓰는 내부 이메일 도메인은 SQL의 `@festival.com`으로 고정돼 있습니다. `auth.domain`을 변경하면 운영진 이메일 설정과 SQL의 내부 도메인도 함께 검토해야 합니다.
+
+설치 앱 이름과 아이콘은 `manifest.json`, `assets/icons/`, 필요에 따라 HTML의 Apple 앱 제목을 별도로 변경합니다. `config.js`만으로 PWA 설치 정보나 DB 시드가 바뀌지는 않습니다.
+
+## 로컬 실행과 테스트
+
+Node.js 24 이상과 Python 3가 필요합니다. Python 명령이 `python3`인 환경에서는 아래 `python`을 해당 명령으로 바꿉니다.
 
 ```bash
-# 로컬 정적 서버 실행 예시
-npx -y serve ./
-
-# SQLite 기반 랭킹 쿼리 및 스키마 일관성 테스트 실행
-python tests/ranking_queries.py
+npm ci
+npm test
+python -m http.server 8000
 ```
 
----
+실제 프로젝트 연결 화면은 `http://localhost:8000/index.html`에서 확인할 수 있습니다. 로그인·지급 동작은 설정된 Supabase를 사용합니다. 실제 기기에서 카메라·PWA를 사용할 때는 HTTPS 호스팅이 필요합니다.
 
-## 🔒 라이선스
-MIT License. 자유롭게 포크, 수정 및 배포할 수 있습니다.
+`npm test`는 다음 검증을 순서대로 실행합니다. 운영 Supabase에 가입·적립·SQL 적용을 하지 않습니다.
+
+- `npm run test:ui`: jsdom과 서버 대역을 사용한 학생 등록·QR·조회 수명주기, 부스 스캔·수동 지급·중복·오류 재시도, 운영진 승인·세션, 랭킹·관리자 테스트.
+- `npm run test:security`: 메모리 PGlite PostgreSQL에서 `schema.sql`을 실제 실행합니다. 역할 상승·승인 변경·직접 적립 차단, 익명 참여와 랭킹 조회, 운영진 세션 수정, 적립 RPC와 RLS를 검증합니다. Supabase의 Auth/JWT 기반 부분은 테스트용으로 제공합니다.
+- `npm run test:optimization`: 변경 전 RLS 정책과 현재 정책의 역할별 조회·쓰기, 500명 도장판·공개 랭킹 결과가 같은지 실제 PostgreSQL로 비교합니다.
+- `npm run test:admin-aggregation`: 보존한 기존 관리자 코드와 현재 집계 RPC를 비교합니다. 빈 데이터·26,400개 도장·1,100명·동점·이름 누락·예전 학번·시간 경계와 승인된 L3 전용 권한을 검증합니다.
+- `npm run test:sql`: SQLite에서 랭킹 집계·공동 순위·마스킹·1,000건 초과·빈 데이터 경계를 확인합니다.
+
+실제 서버와 분리된 예시 UI는 아래 명령으로 확인합니다.
+
+```bash
+npm run review
+```
+
+`http://127.0.0.1:8877/review/index.html`에서 학생·부스·관리자·포털을 이동합니다. 운영진 검토 비밀번호는 `review-only`이며, 카메라와 서버는 대역입니다. `?tab=ranking&example=ties`로 공동 순위 예시, `?booths=30`으로 부스가 많은 화면의 QR 버튼·하단 여백을 확인할 수 있습니다. 검토 서버는 외부 통신을 차단합니다.
+
+## 학생 500명 로컬 부하 측정
+
+`npm run test:load`는 학생 500명·부스 5/15/30개를 가정해 전체 스키마와 실제 서비스 레이어를 PGlite에 연결합니다. 500명 일괄 등록·QR 조회·랭킹 조회, 100명 및 500명 QR 조회와 운영진 지급·관리자 조회를 섞은 부하를 측정합니다. 기본 혼합 부하는 조건별 10초이며 `node tests/load.cjs --seconds=30`으로 늘릴 수 있습니다.
+
+운영 Supabase에는 연결하지 않습니다. 결과는 `reports/load-500.md`와 `reports/load-500.json`에 저장됩니다. 이 명령은 시간이 걸려 기본 `npm test`와 분리했습니다. 단일 WASM 연결의 쿼리 처리·대기시간을 측정하며, 실제 Supabase의 다중 연결·네트워크·Auth·Realtime 수용량이나 장시간 안정성을 보장하는 테스트는 아닙니다.
+
+## 현재 화면 흐름으로 실제 Free 프로젝트 측정
+
+현재 L1/L2/L3 컨트롤러를 그대로 실행하는 실제 hosted 테스트 결과는 [학생 500명 Free 측정 보고서](reports/cloud-free-500.md)에 있습니다. 앞선 `reports/load-500.md`는 화면의 요청 병합을 우회한 로컬 서비스 스트레스 결과이며 실제 운영 지연으로 해석하지 않습니다.
+
+- `npm run test:controllers`: 화면 그리기를 대체한 harness가 실제 학생 QR·화면 이탈, 관리자 Realtime·300ms 지연·요청 병합, 부스 지급·Realtime 갱신을 유지하는지 로컬 서버 대역으로 검증합니다.
+- `npm run test:cloud -- --booths=15 --qr=100 --seconds=60`: 확인된 별도 Free 테스트 프로젝트에서 실제 Auth·PostgREST·RLS·Realtime으로 실행합니다. L1은 Auth·Realtime을 사용하지 않습니다. 초기 QR은 100명 또는 500명이며, 성공·닫기·60초 종료는 원본 코드대로 동작합니다. L3 조회는 타이머로 강제 호출하지 않고 실제 이벤트와 원본 요청 병합을 따릅니다.
+- 실제 실행기는 대상 프로젝트를 `ivhdgijhvvvdcxsfmlpd`로 제한했습니다. 이 테스트 프로젝트에 대해서만 사용자가 초기화를 허용했습니다. 다른 프로젝트로 일반화하거나 설정을 바꿔 운영 DB에 실행하면 안 됩니다.
+- 연결 도구가 일회성 계정 준비 함수와 Git 제외 `.load-run.local.json`을 준비합니다. 관리자 키는 로컬에 저장하지 않습니다. 준비 함수 템플릿은 기본 만료 시각 0으로 실행 불가 상태이며 테스트 때만 새 토큰·만료 시각을 넣습니다. 종료 후 테스트용 Auth 계정과 함수 접근을 정리합니다.
+
+실제 측정에서도 UI 렌더링·휴대폰 카메라는 제외합니다. 각 조건 60초의 서버 요청 흐름 검증이며 행사 전체 시간의 안정성·실제 학교 네트워크 검증을 대신하지 않습니다. 보고서의 JSON 본문 바이트는 압축 해제 후 크기여서 실제 egress 과금량과 다릅니다.
+
+## 조회 최적화와 호환성
+
+L2의 방문 수·최근 방문자 조회에는 `(club_id, created_at DESC) INCLUDE(student_id)` 인덱스를 사용합니다. RLS의 역할·담당 부스·JWT 조회는 행마다 반복하지 않도록 요청 내 상수 서브쿼리로 평가합니다. 기존 접근 범위는 유지합니다.
+
+L3는 `get_admin_metrics()`와 `get_admin_ranking()`으로 집계 결과만 받습니다. 두 함수는 승인된 L3를 확인하고 호출자 RLS를 그대로 적용합니다. 학생별 원본 도장 전체 다운로드를 없앴으며 동점 순위·시간 표시·이름 대체 규칙과 Realtime 갱신 흐름은 유지합니다. 순위는 JSON 배열로 반환해 PostgREST의 기본 행 수 제한에 잘리지 않습니다.
+
+신규 운영 DB는 계속 `schema.sql` 전체만 실행합니다. 기존 설치를 업데이트할 때는 **DB의 새 함수·권한을 먼저 적용하고 프런트를 배포**합니다. 새 프런트는 집계 RPC가 필요합니다. 실제 테스트 프로젝트 적용·부하 비교와 범위는 [최적화 검증 보고서](reports/optimization-results.md)에 정리합니다.
+
+## 배포 전 확인
+
+- 새 Supabase의 전체 스키마 적용, 실제 운영진 역할·승인·담당 부스 지정.
+- 실제 휴대폰 두 대로 학생 QR 제시 → 부스 스캔 → 학생 도장판 갱신과 중복 지급 확인.
+- 다른 운영진 기기 로그인 시 기존 화면 종료, 카메라 권한·인앱 브라우저·PWA 설치 확인.
+- 실제 부스 수와 최대 참여 인원에 맞춘 부하 확인. 500명이 모두 QR을 연 경우 학생 조회만 이론상 초당 약 333회이며, 이는 수용량 검증 결과가 아닙니다. 관리자 현황은 집계 RPC로 통계와 학생별 순위 자료를 조회합니다. 실제 데이터 규모도 함께 확인해야 합니다.
+
+GitHub Pages 등 정적 호스팅에 배포할 수 있습니다. Supabase·QR 생성·QR 스캐너 등 일부 라이브러리는 CDN에서 불러오므로 완전 오프라인 동작을 보장하지 않습니다.
+
+## 라이선스
+
+MIT License.

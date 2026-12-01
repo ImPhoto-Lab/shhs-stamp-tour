@@ -111,10 +111,12 @@
     }
     function closeModal(restoreFocus = true) {
       const closingLayer = root.querySelector(".ft-layer");
-      if (closingLayer) { Promise.resolve(onModalClose?.()).catch(() => {}); closingLayer.remove(); }
+      const closed = closingLayer ? Promise.resolve(onModalClose?.()).catch(() => {}) : Promise.resolve();
+      if (closingLayer) closingLayer.remove();
       panel.inert = false;
       document.body.classList.remove("ft-scroll-lock");
       if (restoreFocus && previousFocus?.isConnected) previousFocus.focus();
+      return closed;
     }
 
     function podium(admin = false, kind = "student") {
