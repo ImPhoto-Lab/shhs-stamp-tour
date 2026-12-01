@@ -481,6 +481,23 @@ button:disabled {
   width: 100%;
   margin-top: 6px;
 }
+/* Keep the student QR action reachable even with a long booth/ranking list. */
+#club-festival-suite .ft-student-app {
+  padding-bottom: var(--ft-qr-dock-height, calc(120px + env(safe-area-inset-bottom, 0px)));
+}
+#club-festival-suite .ft-student-qr-dock {
+  position: fixed;
+  z-index: 4;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, 100%);
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(20px, env(safe-area-inset-left, 0px));
+  padding-right: max(20px, env(safe-area-inset-right, 0px));
+  border-inline: 1px solid var(--ft-line);
+  box-shadow: 0 -6px 24px #342a4210;
+}
 #club-festival-suite .ft-home-line {
   width: 94px;
   height: 4px;

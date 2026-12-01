@@ -3,11 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "node tests/integration.cjs",
-    "test:sql": "python3 tests/ranking_queries.py",
-    "review": "python3 tests/review_server.py"
+    "test": "npm run test:ui && npm run test:controllers && npm run test:security && npm run test:optimization && npm run test:admin-aggregation && npm run test:sql",
+    "test:ui": "node tests/integration.cjs",
+    "test:security": "node tests/security.cjs",
+    "test:sql": "python tests/ranking_queries.py",
+    "review": "python tests/review_server.py",
+    "test:load": "node tests/load.cjs",
+    "test:controllers": "node tests/controller-harness.test.cjs",
+    "test:cloud": "node tests/cloud-load.cjs",
+    "test:qr-close-live": "node tests/qr-close-live.cjs",
+    "test:optimization": "node tests/optimization.cjs",
+    "test:admin-aggregation": "node tests/admin-aggregation.cjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@supabase/supabase-js": "2.119.2",
     "jsdom": "30.1.3"
   }
 }

@@ -1,3 +1,4 @@
+-- 과거 랭킹 기능 추가용 SQL입니다. 신규 설치는 schema.sql 전체를 사용합니다.
 -- Existing projects: run this migration once in the Supabase SQL Editor.
 -- Returns club aggregates and masked student podium representatives only.
 BEGIN;
@@ -73,9 +74,9 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION public.get_club_leaderboard() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.get_club_leaderboard() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_club_leaderboard() TO anon, authenticated;
 REVOKE ALL ON FUNCTION public.get_stamp_podium() FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.get_stamp_podium() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_stamp_podium() TO anon, authenticated;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;

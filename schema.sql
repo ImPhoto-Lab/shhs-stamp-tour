@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS public.stamp_logs (
 
 -- 2.6 대규모 랭킹 집계 고속화 인덱스
 CREATE INDEX IF NOT EXISTS idx_stamps_ranking ON public.stamps(student_id, created_at);
+-- L2 부스별 방문 수·최근 5명 조회. 학번을 포함해 최근 목록도 index-only 조회 가능.
+CREATE INDEX IF NOT EXISTS idx_stamps_club_recent
+  ON public.stamps(club_id, created_at DESC) INCLUDE (student_id);
 
 -- ====================================================================
 -- 3. RLS 헬퍼 함수 정의 (Security Definer Functions)
@@ -80,7 +83,7 @@ LANGUAGE sql
 STABLE SECURITY DEFINER
 SET search_path TO 'public'
 AS $$
-  SELECT role FROM public.users WHERE student_id = auth.jwt()->>'email' LIMIT 1;
+  SELECT role FROM public.users WHERE student_id = auth.jwt()->>'email' AND is_approved = true LIMIT 1;
 $$;
 
 -- 3.2 현재 로그인 유저의 담당 부스(club_id) 조회 헬퍼
@@ -90,90 +93,15 @@ LANGUAGE sql
 STABLE SECURITY DEFINER
 SET search_path TO 'public'
 AS $$
-  SELECT club_id FROM public.users WHERE student_id = auth.jwt()->>'email' LIMIT 1;
+  SELECT club_id FROM public.users WHERE student_id = auth.jwt()->>'email' AND is_approved = true LIMIT 1;
 $$;
 
 -- ====================================================================
 -- 4. 핵심 비즈니스 로직 함수 (RPC & Trigger)
 -- ====================================================================
 
--- 4.1 OTP 만료/중복/권한 검증 및 스탬프 트랜잭션 적립 RPC
-CREATE OR REPLACE FUNCTION public.check_otp_and_stamp(p_club_id TEXT, p_input_otp TEXT)
-RETURNS TEXT
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path TO 'public'
-AS $$
-DECLARE
-    v_user_email TEXT;
-    v_user_role TEXT;
-    v_current_otp TEXT;
-    v_expires_at TIMESTAMPTZ;
-    v_already_exists INT;
-BEGIN
-    v_user_email := auth.jwt()->>'email';
-    IF v_user_email IS NULL THEN
-        RETURN 'ERROR_UNAUTHORIZED';
-    END IF;
-
-    -- L1 학생 권한 확인 (부스장/관리자 계정 적립 차단)
-    SELECT role INTO v_user_role
-    FROM public.users
-    WHERE student_id = v_user_email;
-
-    IF v_user_role IS NULL OR v_user_role != 'L1' THEN
-        INSERT INTO public.stamp_logs (student_id, club_id, status)
-        VALUES (v_user_email, p_club_id, 'ERROR_NOT_A_STUDENT');
-        RETURN 'ERROR_NOT_A_STUDENT';
-    END IF;
-
-    -- 부스 OTP 및 만료시간 조회
-    SELECT current_otp, otp_expires_at
-    INTO v_current_otp, v_expires_at
-    FROM public.clubs_status
-    WHERE club_id = p_club_id;
-
-    IF NOT FOUND OR v_current_otp IS NULL THEN
-        INSERT INTO public.stamp_logs (student_id, club_id, status)
-        VALUES (v_user_email, p_club_id, 'ERROR_WRONG_CODE');
-        RETURN 'ERROR_WRONG_CODE';
-    END IF;
-
-    -- 1. OTP 코드 일치 검증
-    IF v_current_otp != p_input_otp THEN
-        INSERT INTO public.stamp_logs (student_id, club_id, status)
-        VALUES (v_user_email, p_club_id, 'ERROR_WRONG_CODE');
-        RETURN 'ERROR_WRONG_CODE';
-    END IF;
-
-    -- 2. 만료 시간 검증
-    IF NOW() > v_expires_at THEN
-        INSERT INTO public.stamp_logs (student_id, club_id, status)
-        VALUES (v_user_email, p_club_id, 'ERROR_EXPIRED_CODE');
-        RETURN 'ERROR_EXPIRED_CODE';
-    END IF;
-
-    -- 3. 중복 적립 검증
-    SELECT COUNT(*) INTO v_already_exists
-    FROM public.stamps
-    WHERE student_id = v_user_email AND club_id = p_club_id;
-
-    IF v_already_exists > 0 THEN
-        INSERT INTO public.stamp_logs (student_id, club_id, status)
-        VALUES (v_user_email, p_club_id, 'ALREADY_STAMPED');
-        RETURN 'ALREADY_STAMPED';
-    END IF;
-
-    -- 정상 적립 처리 (트랜잭션)
-    INSERT INTO public.stamps (student_id, club_id)
-    VALUES (v_user_email, p_club_id);
-
-    INSERT INTO public.stamp_logs (student_id, club_id, status)
-    VALUES (v_user_email, p_club_id, 'SUCCESS');
-
-    RETURN 'SUCCESS';
-END;
-$$;
+-- 이전 학생 OTP 적립 경로는 폐기합니다. 기존 DB 재적용 시에도 제거합니다.
+DROP FUNCTION IF EXISTS public.check_otp_and_stamp(TEXT, TEXT);
 
 -- 4.1-B 부스 운영진(L2)이 학생 QR(학번)을 스캔하여 스탬프를 즉시 지급하는 RPC
 CREATE OR REPLACE FUNCTION public.booth_grant_stamp(p_student_id TEXT)
@@ -189,7 +117,7 @@ DECLARE
     v_student_email TEXT;
     v_student_name TEXT;
     v_clean_student_id TEXT;
-    v_already_exists INT;
+    v_inserted_id BIGINT;
     v_total_stamps BIGINT;
     v_club_name TEXT;
 BEGIN
@@ -207,7 +135,7 @@ BEGIN
         RETURN jsonb_build_object('status', 'ERROR_FORBIDDEN', 'message', '부스 운영진 권한이 없습니다.');
     END IF;
 
-    IF v_club_id IS NULL AND v_manager_role = 'L2' THEN
+    IF v_club_id IS NULL THEN
         RETURN jsonb_build_object('status', 'ERROR_NO_CLUB', 'message', '담당 부스가 지정되지 않았습니다.');
     END IF;
 
@@ -216,7 +144,7 @@ BEGIN
     v_clean_student_id := SPLIT_PART(v_clean_student_id, '@', 1);
     v_clean_student_id := TRIM(v_clean_student_id);
 
-    IF LENGTH(v_clean_student_id) < 4 OR LENGTH(v_clean_student_id) > 10 THEN
+    IF v_clean_student_id IS NULL OR v_clean_student_id !~ '^[A-Za-z0-9]{4,10}$' THEN
         RETURN jsonb_build_object('status', 'ERROR_INVALID_STUDENT_ID', 'message', '올바른 학번 형식이 아닙니다.');
     END IF;
 
@@ -225,10 +153,10 @@ BEGIN
     -- 학생 사용자 조회
     SELECT name INTO v_student_name
     FROM public.users
-    WHERE student_id = v_student_email;
+    WHERE student_id = v_student_email AND role = 'L1';
 
     IF v_student_name IS NULL THEN
-        v_student_name := '참가자';
+        RETURN jsonb_build_object('status', 'ERROR_STUDENT_NOT_FOUND', 'message', '학생이 먼저 학번과 이름으로 참여해 주세요.');
     END IF;
 
     -- 부스 이름 조회
@@ -236,27 +164,20 @@ BEGIN
     FROM public.clubs
     WHERE club_id = v_club_id;
 
-    -- 중복 적립 검증
-    SELECT COUNT(*) INTO v_already_exists
-    FROM public.stamps
-    WHERE student_id = v_student_email AND club_id = v_club_id;
+    -- UNIQUE 제약과 ON CONFLICT로 동시 요청도 한 번만 적립합니다.
+    INSERT INTO public.stamps (student_id, club_id)
+    VALUES (v_student_email, v_club_id)
+    ON CONFLICT (student_id, club_id) DO NOTHING
+    RETURNING id INTO v_inserted_id;
 
-    IF v_already_exists > 0 THEN
+    IF v_inserted_id IS NULL THEN
         SELECT COUNT(*) INTO v_total_stamps FROM public.stamps WHERE student_id = v_student_email;
         RETURN jsonb_build_object(
-            'status', 'ALREADY_STAMPED',
-            'message', '이미 도장을 받은 학생입니다.',
-            'student_id', v_clean_student_id,
-            'student_name', v_student_name,
-            'club_id', v_club_id,
-            'club_name', v_club_name,
-            'total_stamps', v_total_stamps
+            'status', 'ALREADY_STAMPED', 'message', '이미 도장을 받은 학생입니다.',
+            'student_id', v_clean_student_id, 'student_name', v_student_name,
+            'club_id', v_club_id, 'club_name', v_club_name, 'total_stamps', v_total_stamps
         );
     END IF;
-
-    -- 스탬프 등록 트랜잭션
-    INSERT INTO public.stamps (student_id, club_id)
-    VALUES (v_student_email, v_club_id);
 
     INSERT INTO public.stamp_logs (student_id, club_id, status)
     VALUES (v_student_email, v_club_id, 'SUCCESS');
@@ -406,9 +327,12 @@ BEGIN
     v_clean_id := REGEXP_REPLACE(p_student_id, '^STAMP:', '', 'i');
     v_clean_id := SPLIT_PART(v_clean_id, '@', 1);
     v_clean_id := TRIM(v_clean_id);
-    v_clean_name := TRIM(COALESCE(p_name, '참가자'));
+    v_clean_name := TRIM(COALESCE(p_name, ''));
+    IF LENGTH(v_clean_name) < 1 OR LENGTH(v_clean_name) > 20 THEN
+        RETURN jsonb_build_object('success', false, 'message', '이름을 1~20자로 입력해 주세요.');
+    END IF;
 
-    IF LENGTH(v_clean_id) < 4 OR LENGTH(v_clean_id) > 10 THEN
+    IF v_clean_id IS NULL OR v_clean_id !~ '^[A-Za-z0-9]{4,10}$' THEN
         RETURN jsonb_build_object('success', false, 'message', '올바른 학번 형식이 아닙니다.');
     END IF;
 
@@ -417,7 +341,12 @@ BEGIN
     INSERT INTO public.users (student_id, name, role, is_approved)
     VALUES (v_email, v_clean_name, 'L1', true)
     ON CONFLICT (student_id) 
-    DO UPDATE SET name = EXCLUDED.name, is_approved = true;
+    DO UPDATE SET name = EXCLUDED.name
+    WHERE public.users.role = 'L1';
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('success', false, 'message', '학생 참여에 사용할 수 없는 학번입니다.');
+    END IF;
 
     RETURN jsonb_build_object('success', true, 'student_id', v_clean_id, 'name', v_clean_name);
 END;
@@ -495,7 +424,7 @@ AS $$
     ORDER BY r.rank ASC;
 $$;
 
--- 4.4 Supabase Auth 회원가입 시 users 테이블 자동 동기화 트리거 함수 (L2도 즉시 승인)
+-- Auth 신규 계정은 항상 일반 권한으로 생성합니다. 운영진 지정은 관리 콘솔에서 합니다.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -508,14 +437,11 @@ BEGIN
     NEW.id,
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'name', '사용자'),
-    COALESCE(NEW.raw_user_meta_data->>'role', 'L1'),
-    true, -- 학생(L1) 및 부스(L2) 모두 기본 승인 처리
-    NEW.raw_user_meta_data->>'club_id'
+    'L1',
+    true,
+    NULL
   )
-  ON CONFLICT (student_id) DO UPDATE SET
-    name = EXCLUDED.name,
-    role = EXCLUDED.role,
-    is_approved = true;
+  ON CONFLICT (student_id) DO NOTHING;
   RETURN NEW;
 END;
 $$;
@@ -542,72 +468,117 @@ DROP POLICY IF EXISTS "users_insert_policy" ON public.users;
 DROP POLICY IF EXISTS "users_select_policy" ON public.users;
 DROP POLICY IF EXISTS "users_update_policy" ON public.users;
 
-CREATE POLICY "users_insert_policy" ON public.users
-  FOR INSERT TO public WITH CHECK (true);
-
+-- 학생 프로필 생성/이름 변경은 register_student RPC만 담당합니다.
+-- 브라우저에서는 자기 운영진 세션 값만 수정할 수 있습니다.
 CREATE POLICY "users_select_policy" ON public.users
-  FOR SELECT TO public USING (
-    (get_my_role() = 'L3') OR (student_id = (auth.jwt() ->> 'email'))
+  FOR SELECT TO authenticated USING (
+    ((SELECT public.get_my_role()) = 'L3') OR (student_id = ((SELECT auth.jwt()) ->> 'email')) OR
+    ((SELECT public.get_my_role()) = 'L2' AND role = 'L1' AND EXISTS (
+      SELECT 1 FROM public.stamps s
+      WHERE s.student_id = users.student_id AND s.club_id = (SELECT public.get_my_club())
+    ))
   );
-
 CREATE POLICY "users_update_policy" ON public.users
-  FOR UPDATE TO public USING (
-    (get_my_role() = 'L3') OR (student_id = (auth.jwt() ->> 'email'))
-  );
+  FOR UPDATE TO authenticated
+  USING (student_id = ((SELECT auth.jwt()) ->> 'email') AND is_approved AND role IN ('L2', 'L3'))
+  WITH CHECK (student_id = ((SELECT auth.jwt()) ->> 'email') AND is_approved AND role IN ('L2', 'L3'));
 
--- 5.3 clubs_status
+-- 이전 OTP 상태는 호환용으로만 보존하며 브라우저 접근은 폐기합니다.
 ALTER TABLE public.clubs_status ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "clubs_status_select" ON public.clubs_status;
 DROP POLICY IF EXISTS "clubs_status_upsert" ON public.clubs_status;
 
-CREATE POLICY "clubs_status_select" ON public.clubs_status
-  FOR SELECT TO public USING (true);
-
-CREATE POLICY "clubs_status_upsert" ON public.clubs_status
-  FOR ALL TO public USING (
-    (get_my_role() = 'L3') OR (club_id = get_my_club())
-  );
-
--- 5.4 stamps
 ALTER TABLE public.stamps ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "stamps_insert_policy" ON public.stamps;
 DROP POLICY IF EXISTS "stamps_select_policy" ON public.stamps;
-
-CREATE POLICY "stamps_insert_policy" ON public.stamps
-  FOR INSERT TO public WITH CHECK (
-    (student_id = (auth.jwt() ->> 'email')) OR (get_my_role() = 'L3')
-  );
-
 CREATE POLICY "stamps_select_policy" ON public.stamps
-  FOR SELECT TO public USING (
-    (get_my_role() = 'L3') OR 
-    ((get_my_role() = 'L2') AND (club_id = get_my_club())) OR 
-    (student_id = (auth.jwt() ->> 'email'))
+  FOR SELECT TO authenticated USING (
+    ((SELECT public.get_my_role()) = 'L3') OR
+    (((SELECT public.get_my_role()) = 'L2') AND (club_id = (SELECT public.get_my_club())))
   );
 
--- 5.5 stamp_logs
 ALTER TABLE public.stamp_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "stamp_logs_insert_policy" ON public.stamp_logs;
 DROP POLICY IF EXISTS "stamp_logs_select_policy" ON public.stamp_logs;
-
-CREATE POLICY "stamp_logs_insert_policy" ON public.stamp_logs
-  FOR INSERT TO public WITH CHECK (true);
-
 CREATE POLICY "stamp_logs_select_policy" ON public.stamp_logs
-  FOR SELECT TO public USING (
-    get_my_role() = 'L3'
-  );
+  FOR SELECT TO authenticated USING ((SELECT public.get_my_role()) = 'L3');
 
 -- ====================================================================
--- 6. RPC 권한 부여 (Grants)
+-- 6. 명시적 테이블/함수 권한 (Supabase 기본 grants에도 의존하지 않음)
 -- ====================================================================
-GRANT EXECUTE ON FUNCTION public.get_stamp_leaderboard(INT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_my_rank(TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_student_stamps(TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.register_student(TEXT, TEXT) TO anon, authenticated;
+REVOKE ALL ON TABLE public.clubs, public.users, public.clubs_status,
+  public.stamps, public.stamp_logs FROM PUBLIC, anon, authenticated;
+-- 기존 컬럼 단위 권한도 제거합니다. 테이블 REVOKE만으로는 제거되지 않습니다.
+REVOKE INSERT (id, student_id, name, role, is_approved, club_id, active_session_id, created_at),
+  UPDATE (id, student_id, name, role, is_approved, club_id, active_session_id, created_at),
+  REFERENCES (id, student_id, name, role, is_approved, club_id, active_session_id, created_at)
+  ON public.users FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.clubs TO anon, authenticated;
+GRANT SELECT ON public.users, public.stamps, public.stamp_logs TO authenticated;
+GRANT UPDATE (active_session_id) ON public.users TO authenticated;
+
+-- 관리자 화면은 원본 도장 전체 대신 집계만 받습니다. 호출자 RLS도 유지합니다.
+CREATE OR REPLACE FUNCTION public.get_admin_metrics()
+RETURNS JSONB LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
+DECLARE payload JSONB;
+BEGIN
+  IF public.get_my_role() IS DISTINCT FROM 'L3' THEN
+    RAISE EXCEPTION 'Approved administrator required' USING ERRCODE = '42501';
+  END IF;
+  SELECT jsonb_build_object(
+    'stamps', (SELECT count(*) FROM public.stamps),
+    'participants', (SELECT count(DISTINCT student_id) FROM public.stamps),
+    'failed', (SELECT count(*) FROM public.stamp_logs WHERE status <> 'SUCCESS'),
+    'counts', COALESCE((SELECT jsonb_agg(row_to_json(c) ORDER BY c.first_id) FROM
+      (SELECT club_id, count(*) AS count, min(id) AS first_id FROM public.stamps GROUP BY club_id) c), '[]'::jsonb)
+  ) INTO payload;
+  RETURN payload;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_admin_ranking()
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public AS $$
+DECLARE payload JSONB;
+BEGIN
+  IF public.get_my_role() IS DISTINCT FROM 'L3' THEN
+    RAISE EXCEPTION 'Approved administrator required' USING ERRCODE = '42501';
+  END IF;
+  WITH grouped AS (
+      SELECT s.student_id, count(*) AS stamp_count, min(s.id) AS first_id,
+        -- JS Date.parse compares milliseconds; equal times keep the first stamp.
+        CASE WHEN (array_agg(s.created_at ORDER BY s.id))[1] IS NULL
+            OR NOT isfinite((array_agg(s.created_at ORDER BY s.id))[1])
+          THEN (array_agg(s.created_at ORDER BY s.id))[1]
+          ELSE (array_agg(s.created_at ORDER BY date_trunc('milliseconds', s.created_at) DESC, s.id)
+            FILTER (WHERE s.created_at IS NOT NULL AND isfinite(s.created_at)))[1]
+        END AS last_stamp_at
+      FROM public.stamps s GROUP BY s.student_id
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+      'student_id', g.student_id,
+      'name', COALESCE(
+        NULLIF((SELECT u.name FROM public.users u WHERE u.student_id = g.student_id AND u.role = 'L1'), ''),
+        NULLIF((SELECT u.name FROM public.users u WHERE u.student_id = split_part(g.student_id, '@', 1) AND u.role = 'L1'), ''),
+        '이름 미등록'),
+      'stamp_count', g.stamp_count, 'last_stamp_at', g.last_stamp_at
+    ) ORDER BY g.first_id), '[]'::jsonb) INTO payload
+    FROM grouped g;
+  RETURN payload;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_my_role(), public.get_my_club(), public.handle_new_user(),
+  public.get_stamp_leaderboard(INT), public.get_my_rank(TEXT), public.get_student_stamps(TEXT),
+  public.register_student(TEXT, TEXT), public.booth_grant_stamp(TEXT),
+  public.get_club_leaderboard(), public.get_stamp_podium(),
+  public.get_admin_metrics(), public.get_admin_ranking() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_my_role(), public.get_my_club() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_stamp_leaderboard(INT), public.get_my_rank(TEXT),
+  public.get_student_stamps(TEXT), public.register_student(TEXT, TEXT),
+  public.get_club_leaderboard(), public.get_stamp_podium() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.booth_grant_stamp(TEXT) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.get_club_leaderboard() TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_stamp_podium() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_admin_metrics(), public.get_admin_ranking() TO authenticated;
 
 -- ====================================================================
 -- 7. Realtime Publication 설정
