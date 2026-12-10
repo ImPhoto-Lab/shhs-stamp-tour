@@ -1985,6 +1985,32 @@ button:disabled {
 #club-festival-suite[data-page="admin"] .ft-panel {
   max-width: 1440px;
 }
+@media (min-width: 900px) {
+  #club-festival-suite[data-page="booth"] .ft-panel {
+    width: calc(100% - 48px);
+    max-width: 1120px;
+  }
+  #club-festival-suite[data-page="booth"] .ft-operator .ft-header {
+    padding-inline: 32px;
+  }
+  #club-festival-suite[data-page="booth"] .ft-operator-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+    padding: 32px;
+  }
+  #club-festival-suite[data-page="booth"] .ft-operator-title {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  #club-festival-suite[data-page="booth"] .ft-code-card {
+    margin: 0;
+  }
+  #club-festival-suite[data-page="booth"] .ft-operator-stats {
+    margin-top: 0;
+  }
+}
 #club-festival-suite .ft-admin-desktop {
   border-radius: 0;
   border-width: 0 1px;

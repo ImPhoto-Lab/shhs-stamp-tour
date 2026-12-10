@@ -105,8 +105,7 @@ window.APP_CONFIG = {
     manualHelp: "카메라 인식이 어려울 때 학번을 직접 입력해 주세요.",
     btnGrantStamp: "스탬프 즉시 지급",
     statVisitorCount: "누적 적립 학생",
-    statStatusLabel: "실시간 관제 상태",
-    statStatusRunning: "정상 가동",
+    statRankLabel: "우리 부스 순위",
     recentFeedTitle: "방금 적립된 학생",
     recentFeedEmpty: "아직 적립된 학생이 없어요."
   },
