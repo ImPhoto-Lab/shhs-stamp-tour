@@ -21,6 +21,9 @@
   let scannerInstance = null, isProcessingScan = false, lastScanned = "", lastScannedTime = 0;
   let scannerTimer = null, scannerVersion = 0, scannerStart = null, scannerVideo = null, scannerCleanup = Promise.resolve();
   let feedbackTimer = null;
+  const rankRefreshMs = 60000;
+  let rankVersion = 0;
+  let boothRankText = "집계 중";
 
   // 기본 상태 초기화
   state.boothMode = "scan"; // 'scan' | 'manual'
@@ -204,6 +207,7 @@
         playBeep("success");
         triggerConfetti();
         toast(`[${res.student_id} ${res.student_name}] 스탬프 지급 완료!`);
+        void refreshBoothRank();
         await refreshMetrics();
 
       } else if (res.status === "ALREADY_STAMPED") {
@@ -237,6 +241,24 @@
     } catch (e) {
       if (active) { state.error = e.message; if (state.ready) render(); }
     }
+  }
+
+  async function refreshBoothRank() {
+    if (!active) return;
+    const version = ++rankVersion;
+    let text;
+    try {
+      const rows = await service.clubRanking();
+      const rank = rows.find(row => row.id === state.booth)?.rank;
+      const tied = rank != null && rows.some(row => row.id !== state.booth && row.rank === rank);
+      text = rank == null ? "집계 전" : `${tied ? "공동 " : ""}${rank}위`;
+    } catch (_) {
+      text = "조회 지연";
+    }
+    if (!active || version !== rankVersion) return;
+    boothRankText = text;
+    const value = panel.querySelector("#ft-booth-rank");
+    if (value && value.textContent !== text) value.textContent = text;
   }
 
   function feedbackBanner() {
@@ -277,8 +299,7 @@
     const studentPlaceholder = aConf.studentIdPlaceholder || "예: 20101";
     const btnGrantStamp = bConf.btnGrantStamp || "스탬프 즉시 지급";
     const statVisitorCount = bConf.statVisitorCount || "누적 적립 학생";
-    const statStatusLabel = bConf.statStatusLabel || "실시간 관제 상태";
-    const statStatusRunning = bConf.statStatusRunning || "정상 가동";
+    const statRankLabel = bConf.statRankLabel || "우리 부스 순위";
     const recentFeedTitle = bConf.recentFeedTitle || "방금 적립된 학생";
     const recentFeedEmpty = bConf.recentFeedEmpty || "아직 적립된 학생이 없어요.";
 
@@ -345,49 +366,49 @@
             `}
           </section>
 
-          <!-- 운영진 통계 카드 -->
-          <div class="ft-operator-stats">
-            <div class="ft-operator-stat">
-              ${I("users")}
-              <div>
-                <span>${E(statVisitorCount)}</span>
-                <b>${state.visitors ?? 0}명</b>
+          <section class="ft-operator-overview" aria-labelledby="ft-booth-recent-title">
+            <div class="ft-operator-stats">
+              <div class="ft-operator-stat">
+                ${I("users")}
+                <div>
+                  <span>${E(statVisitorCount)}</span>
+                  <b>${state.visitors ?? 0}명</b>
+                </div>
+              </div>
+              <div class="ft-operator-stat">
+                ${I("trophy")}
+                <div>
+                  <span>${E(statRankLabel)}</span>
+                  <b id="ft-booth-rank">${E(boothRankText)}</b>
+                </div>
               </div>
             </div>
-            <div class="ft-operator-stat">
-              ${I("activity")}
-              <div>
-                <span>${E(statStatusLabel)}</span>
-                <b style="color:#059669;">${E(statStatusRunning)}</b>
-              </div>
+
+            <div class="ft-section-heading" style="margin-top:20px;">
+              <h2 id="ft-booth-recent-title">${E(recentFeedTitle)}</h2>
+              <span>최신 5건</span>
             </div>
-          </div>
 
-          <!-- 최근 적립 피드 -->
-          <div class="ft-section-heading" style="margin-top:20px;">
-            <h2>${E(recentFeedTitle)}</h2>
-            <span>최신 5건</span>
-          </div>
-
-          ${state.recentVisitors && state.recentVisitors.length > 0 ? `
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${state.recentVisitors.map(v => {
-                const timeStr = new Date(v.time).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-                return `
-                  <div style="display:flex;align-items:center;justify-content:between;background:#fff;padding:10px 14px;border-radius:14px;border:1px solid #e2e8f0;box-shadow:0 1px 4px rgba(0,0,0,0.02);">
-                    <div style="display:flex;align-items:center;gap:10px;flex:1;">
-                      <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#ecfdf5;color:#059669;font-weight:700;font-size:12px;">✓</span>
-                      <strong style="font-family:monospace;font-size:13px;color:#0f172a;">${E(v.id)}</strong>
-                      <span style="font-size:13px;color:#475569;">${E(v.name)}</span>
+            ${state.recentVisitors && state.recentVisitors.length > 0 ? `
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                ${state.recentVisitors.map(v => {
+                  const timeStr = new Date(v.time).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+                  return `
+                    <div style="display:flex;align-items:center;justify-content:between;background:#fff;padding:10px 14px;border-radius:14px;border:1px solid #e2e8f0;box-shadow:0 1px 4px rgba(0,0,0,0.02);">
+                      <div style="display:flex;align-items:center;gap:10px;flex:1;">
+                        <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#ecfdf5;color:#059669;font-weight:700;font-size:12px;">✓</span>
+                        <strong style="font-family:monospace;font-size:13px;color:#0f172a;">${E(v.id)}</strong>
+                        <span style="font-size:13px;color:#475569;">${E(v.name)}</span>
+                      </div>
+                      <span style="font-size:11px;color:#94a3b8;font-family:monospace;">${timeStr}</span>
                     </div>
-                    <span style="font-size:11px;color:#94a3b8;font-family:monospace;">${timeStr}</span>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          ` : `
-            <div class="ft-empty" style="padding:20px 0;">${E(recentFeedEmpty)}</div>
-          `}
+                  `;
+                }).join("")}
+              </div>
+            ` : `
+              <div class="ft-empty" style="padding:20px 0;">${E(recentFeedEmpty)}</div>
+            `}
+          </section>
         </main>
       </article>
     `;
@@ -429,9 +450,21 @@
       const allBooths = await service.clubs();
       booths.splice(0, booths.length, ...allBooths);
       active = true;
+      void refreshBoothRank();
       await refreshMetrics();
+      if (!active) return;
       state.ready = true;
       render();
+
+      const refreshVisibleRank = () => {
+        if (!document.hidden) void refreshBoothRank();
+      };
+      const rankTimer = setInterval(refreshVisibleRank, rankRefreshMs);
+      document.addEventListener("visibilitychange", refreshVisibleRank);
+      stops.push(() => {
+        clearInterval(rankTimer);
+        document.removeEventListener("visibilitychange", refreshVisibleRank);
+      });
 
       // 실시간 스탬프 감시
       stops.push(service.watchBooth(state.booth, () => refreshMetrics()));
