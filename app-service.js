@@ -68,6 +68,26 @@
     if (response.error?.code === "23505") throw new Error("이미 등록된 부스 ID예요.");
     return formatBooth(result(response, "부스를 저장하지 못했어요. 입력값과 관리자 권한을 확인해 주세요.").data);
   }
+  async function deleteBooth(id) {
+    const response = await client().from("clubs").delete().eq("club_id", id).select("club_id").maybeSingle();
+    if (response.error?.code === "23503" || (!response.error && !response.data)) {
+      throw new Error("삭제할 수 없습니다. 운영진 연결이나 적립·인증 기록이 남아 있는지 확인해 주십시오.");
+    }
+    result(response, "부스를 삭제하지 못했습니다. 연결과 관리자 권한을 확인해 주십시오.");
+  }
+  const guidanceFields = "id, kind, title, body, published, created_at";
+  async function eventGuidance(includeDrafts = false) {
+    let query = client().from("event_guidance").select(guidanceFields);
+    if (!includeDrafts) query = query.eq("published", true);
+    const response = await query.order("created_at", { ascending: false }).order("id");
+    return result(response, "행사 안내를 불러오지 못했습니다.").data || [];
+  }
+  async function saveEventGuidance(id, changes) {
+    const table = client().from("event_guidance");
+    const query = id ? table.update(changes).eq("id", id) : table.insert(changes);
+    const response = await query.select(guidanceFields).single();
+    return result(response, "안내문구를 저장하지 못했습니다. 입력값과 관리자 권한을 확인해 주십시오.").data;
+  }
   async function boothOperator(boothId) {
     const email = `${boothId.toLowerCase()}${authDomain().toLowerCase()}`;
     const response = await client().from("users").select("role, club_id, is_approved")
@@ -240,5 +260,5 @@
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "stamp_logs" }, payload => onLog(payload.new)).subscribe();
     return () => client().removeChannel(channel);
   }
-  window.StampTourService = { savedStudent, studentLogin, clubs, saveBooth, boothOperator, manageBoothOperator, studentStamps, grantStamp, recentBoothVisitors, studentRanking, clubRanking, staffLogin, staffRoute, restoreStaff, staffAccess, watchStaff, logout, visitors, watchBooth, metrics, adminRanking, initialLogs, watchAdmin };
+  window.StampTourService = { savedStudent, studentLogin, clubs, saveBooth, deleteBooth, boothOperator, manageBoothOperator, eventGuidance, saveEventGuidance, studentStamps, grantStamp, recentBoothVisitors, studentRanking, clubRanking, staffLogin, staffRoute, restoreStaff, staffAccess, watchStaff, logout, visitors, watchBooth, metrics, adminRanking, initialLogs, watchAdmin };
 })();

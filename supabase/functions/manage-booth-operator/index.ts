@@ -20,7 +20,7 @@ Deno.serve(async (request) => {
   if (!input || typeof input !== "object") return reply(400, "요청 형식을 확인해 주세요.");
   const { boothId, action, password, sessionId } = input;
   if (typeof boothId !== "string" || !/^[A-Za-z][A-Za-z0-9-]{0,39}$/.test(boothId) ||
-      !["create", "link", "password", "enable", "disable"].includes(action) ||
+      !["create", "link", "unlink", "password", "enable", "disable"].includes(action) ||
       typeof sessionId !== "string" || !sessionId) {
     return reply(400, "부스와 계정 작업을 확인해 주세요.");
   }
@@ -82,8 +82,9 @@ Deno.serve(async (request) => {
   if (identityError || identity.user?.email?.toLowerCase() !== email) {
     return reply(409, "운영진 프로필과 로그인 계정이 일치하지 않아요.");
   }
-  let changes: Record<string, string | boolean> = { active_session_id: crypto.randomUUID() };
-  if (action === "link") changes = { ...changes, club_id: boothId, is_approved: true };
+  const changes: Record<string, string | boolean | null> = { active_session_id: crypto.randomUUID() };
+  if (action === "link") Object.assign(changes, { club_id: boothId, is_approved: true });
+  if (action === "unlink") changes.club_id = null;
   if (action === "enable" || action === "disable") changes.is_approved = action === "enable";
 
   if (action === "password") {
@@ -93,6 +94,7 @@ Deno.serve(async (request) => {
   }
 
   const update = db.from("users").update(changes).eq("id", operator.id).eq("role", "L2");
+  if (action === "unlink") update.eq("is_approved", false);
   const target = action === "link" ? update.is("club_id", null) : update.eq("club_id", boothId);
   const { data, error } = await target.select("id").maybeSingle();
   if (error || !data) {

@@ -473,6 +473,35 @@ CREATE TRIGGER on_auth_booth_metadata
 -- 5. Row Level Security (RLS) 정책 설정
 -- ====================================================================
 
+-- 학생 화면에 공개하는 공지사항과 경품 안내
+CREATE TABLE IF NOT EXISTS public.event_guidance (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind TEXT NOT NULL CHECK (kind IN ('notice', 'prize')),
+    title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80 AND title ~ '[^[:space:]]'),
+    body TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000 AND body ~ '[^[:space:]]'),
+    published BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.event_guidance ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.event_guidance FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.event_guidance TO anon, authenticated;
+GRANT INSERT (kind, title, body, published), UPDATE (kind, title, body, published)
+  ON public.event_guidance TO authenticated;
+
+DROP POLICY IF EXISTS "guidance_read_public" ON public.event_guidance;
+CREATE POLICY "guidance_read_public" ON public.event_guidance FOR SELECT TO anon, authenticated
+  USING (published);
+DROP POLICY IF EXISTS "guidance_read_admin" ON public.event_guidance;
+CREATE POLICY "guidance_read_admin" ON public.event_guidance FOR SELECT TO authenticated
+  USING ((SELECT public.get_my_role()) = 'L3');
+DROP POLICY IF EXISTS "guidance_insert_admin" ON public.event_guidance;
+CREATE POLICY "guidance_insert_admin" ON public.event_guidance FOR INSERT TO authenticated
+  WITH CHECK ((SELECT public.get_my_role()) = 'L3');
+DROP POLICY IF EXISTS "guidance_update_admin" ON public.event_guidance;
+CREATE POLICY "guidance_update_admin" ON public.event_guidance FOR UPDATE TO authenticated
+  USING ((SELECT public.get_my_role()) = 'L3')
+  WITH CHECK ((SELECT public.get_my_role()) = 'L3');
+
 -- 5.1 clubs
 ALTER TABLE public.clubs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "clubs_select_all" ON public.clubs;
@@ -493,6 +522,14 @@ CREATE POLICY "clubs_update_admin" ON public.clubs FOR UPDATE TO authenticated
     (SELECT public.get_my_role()) = 'L3'
     AND name = btrim(name) AND char_length(name) BETWEEN 1 AND 80
     AND (location IS NULL OR (location = btrim(location) AND char_length(location) BETWEEN 1 AND 120))
+  );
+DROP POLICY IF EXISTS "clubs_delete_unused_admin" ON public.clubs;
+CREATE POLICY "clubs_delete_unused_admin" ON public.clubs FOR DELETE TO authenticated
+  USING (
+    (SELECT public.get_my_role()) = 'L3'
+    AND NOT EXISTS (SELECT 1 FROM public.users u WHERE u.club_id = clubs.club_id)
+    AND NOT EXISTS (SELECT 1 FROM public.stamps s WHERE s.club_id = clubs.club_id)
+    AND NOT EXISTS (SELECT 1 FROM public.stamp_logs l WHERE l.club_id = clubs.club_id)
   );
 
 -- 5.2 users
@@ -543,6 +580,7 @@ REVOKE INSERT (id, student_id, name, role, is_approved, club_id, active_session_
   ON public.users FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.clubs TO anon, authenticated;
 GRANT INSERT (club_id, name, location), UPDATE (name, location) ON public.clubs TO authenticated;
+GRANT DELETE ON public.clubs TO authenticated;
 GRANT SELECT ON public.users, public.stamps, public.stamp_logs TO authenticated;
 GRANT UPDATE (active_session_id) ON public.users TO authenticated;
 
