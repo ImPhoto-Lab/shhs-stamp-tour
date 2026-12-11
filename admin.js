@@ -1,4 +1,4 @@
-/* Responsive C administration with original read access and realtime subscriptions. */
+/* Administration, booth management and realtime reporting. */
 (() => {
   "use strict";
   const ui = window.StampTourUI.create("admin");
@@ -29,6 +29,20 @@
     return `${warning}${shown.map((l) => `<div class="ft-log-row"><span class="ft-log-time">${E(l.time)}</span><div><div class="ft-log-top"><b>${E(booths.find(booth => booth.id === l.club_id)?.name || l.club_id || "시스템")}</b><span class="ft-log-badge ${l.ok ? "" : "fail"}">${l.ok ? "적립 완료" : "인증 실패"}</span></div><span class="ft-log-message">${E(l.message)}</span></div></div>`).join("")}${logs.length > 6 ? `<button type="button" class="ft-link-button cursor-interaction" style="width:100%;margin-top:9px" data-action="expand-logs">${state.logsExpanded ? "기록 접기" : `이전 기록 ${logs.length - 6}건 더 보기`}${I(state.logsExpanded ? "chevron-up" : "chevron-down")}</button>` : ""}`;
   }
 
+  function boothRows(counts) {
+    return booths.map((booth, i) => `
+      <div class="ft-admin-booth">
+        <div class="ft-admin-booth-left">
+          <span class="ft-admin-booth-icon" style="background:${colors[i % 4]}">${I(booth.icon)}</span>
+          <div><h3>${E(booth.name)}</h3><small>${E(booth.location)}</small></div>
+        </div>
+        <div class="ft-admin-booth-actions">
+          <div class="ft-admin-booth-count">${counts[i] ?? "—"}명<small>적립 완료</small></div>
+          <button type="button" class="ft-link-button" data-action="edit-booth" data-booth="${E(booth.id)}" aria-label="${E(booth.name)} 관리">관리</button>
+        </div>
+      </div>`).join("");
+  }
+
   function dashboard() {
     const t = totals();
     const adConf = window.APP_CONFIG?.admin || {};
@@ -55,7 +69,7 @@
       )
       .join(
         "",
-      )}</section><div class="ft-dashboard-grid"><section class="ft-admin-box"><div class="ft-section-heading"><h2>${E(boothTitle)}</h2><span>${booths.length}개 부스</span></div>${booths.map((b, i) => `<div class="ft-admin-booth"><div class="ft-admin-booth-left"><span class="ft-admin-booth-icon" style="background:${colors[i % 4]}">${I(b.icon)}</span><div><h3>${E(b.name)}</h3><small>${E(b.location || (window.APP_CONFIG?.student?.locationDefault || "위치 안내 준비 중"))}</small></div></div><div class="ft-admin-booth-count">${t.counts[i] ?? "—"}명<small>적립 완료</small></div></div>`).join("")}</section><section class="ft-admin-box"><div class="ft-section-heading"><h2>${E(auditTitle)}</h2><button type="button" class="ft-link-button cursor-interaction" data-action="clear-logs">화면 비우기</button></div>${logRows()}</section></div><p class="ft-admin-note">참여 학생은 도장을 한 번 이상 적립한 학생 수예요. 인증 실패 기록에는 중복 적립·만료 코드도 포함됩니다.</p>`;
+      )}</section><div class="ft-dashboard-grid"><section class="ft-admin-box"><div class="ft-section-heading"><h2>${E(boothTitle)}</h2><button type="button" class="ft-secondary" data-action="add-booth">${I("plus")}부스 추가</button></div>${boothRows(t.counts)}</section><section class="ft-admin-box"><div class="ft-section-heading"><h2>${E(auditTitle)}</h2><button type="button" class="ft-link-button cursor-interaction" data-action="clear-logs">화면 비우기</button></div>${logRows()}</section></div><p class="ft-admin-note">참여 학생은 도장을 한 번 이상 적립한 학생 수예요. 인증 실패 기록에는 중복 적립·만료 코드도 포함됩니다.</p>`;
   }
 
   function mobileRankRows() {
@@ -110,6 +124,54 @@
   let active = false, ending = false, booting = false, stops = [], refreshTimer = null;
   let epoch = 0, refreshFlight = null, refreshAgain = false, logGeneration = 0;
   const seenLogs = new Set();
+  function showBoothForm(booth) {
+    const id = E(booth?.id || "");
+    ui.showModal(booth ? "부스 정보" : "부스 추가", `
+      <form class="ft-form" data-form="save-booth" data-booth="${id}">
+        <label for="ft-manage-booth-id">부스 ID
+          <input id="ft-manage-booth-id" name="id" value="${id}" required ${booth ? "readonly" : 'pattern="[a-z][a-z0-9\x5c-]{1,39}" maxlength="40" placeholder="예: shic" autocapitalize="none"'}>
+          ${booth ? "" : "<small>영문 소문자로 시작하고, 숫자와 하이픈을 포함해 2~40자로 입력해 주세요.</small>"}
+        </label>
+        <label for="ft-manage-booth-name">부스 이름
+          <input id="ft-manage-booth-name" name="name" value="${E(booth?.name || "")}" required maxlength="80">
+        </label>
+        <label for="ft-manage-booth-location">위치 (선택)
+          <input id="ft-manage-booth-location" name="location" value="${E(booth?.locationValue || "")}" maxlength="120">
+        </label>
+        <div class="ft-error" role="alert"></div>
+        <button type="submit" class="ft-primary">${booth ? "변경 저장" : "부스 등록"}</button>
+        ${booth ? `<button type="button" class="ft-secondary" data-action="booth-operator" data-booth="${id}">운영진 계정 관리</button>` : ""}
+      </form>`);
+  }
+
+  function operatorForm(booth, action, label, withPassword = false) {
+    return `<form class="ft-form" data-form="manage-operator" data-booth="${E(booth.id)}" data-task="${action}">
+      ${withPassword ? `<label for="ft-operator-password">새 비밀번호
+        <input id="ft-operator-password" name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="72">
+        <small>12자 이상 입력해 주세요. 부스 담당자에게 직접 전달해 주세요.</small>
+      </label>` : ""}
+      <div class="ft-error" role="alert"></div>
+      <button type="submit" class="${withPassword ? "ft-primary" : "ft-secondary"}">${label}</button>
+    </form>`;
+  }
+
+  async function showOperatorForm(booth, from) {
+    const ticket = epoch;
+    const operator = await service.boothOperator(booth.id);
+    if (!active || ticket !== epoch || (from && !from.isConnected)) return;
+    const linked = operator?.role === "L2" && operator.club_id === booth.id;
+    let form;
+    if (!operator) form = operatorForm(booth, "create", "계정 발급", true);
+    else if (linked) form = operatorForm(booth, "password", "비밀번호 변경", true)
+      + operatorForm(booth, operator.is_approved ? "disable" : "enable", operator.is_approved ? "계정 비활성화" : "계정 활성화");
+    else if (operator.role === "L2" && operator.club_id === null) form = operatorForm(booth, "link", "이 부스에 연결");
+    else form = '<p class="ft-small-note">같은 ID가 다른 계정에 사용 중이에요.</p>';
+    ui.showModal(`${booth.name} 운영진 계정`, `
+      <p class="ft-small-note">로그인할 때 부스 목록에서 ${E(booth.name)}을 선택해 주세요.</p>
+      ${linked ? `<p class="ft-small-note">계정 상태 · ${operator.is_approved ? "활성" : "비활성"}</p>` : ""}
+      ${form}`);
+  }
+
   function dispose() {
     active = false; ++epoch;
     clearTimeout(refreshTimer); refreshTimer = null;
@@ -197,12 +259,51 @@
     async onAction(action, button) {
       if (action === "retry") { if (active) { await Promise.all([loadLogs(), refreshData()]); render(); } else await init(); return; }
       if (!active) return;
-      if (action === "admin-tab") {
+      if (action === "add-booth") {
+        showBoothForm();
+      } else if (action === "edit-booth" || action === "booth-operator") {
+        const booth = booths.find(item => item.id === button.dataset.booth);
+        if (!booth) return;
+        if (action === "edit-booth") showBoothForm(booth);
+        else await showOperatorForm(booth, button);
+      } else if (action === "admin-tab") {
         state.adminTab = button.dataset.tab; state.search = ""; render();
         if (state.adminTab === "ranking") await refreshData();
       } else if (action === "clear-logs") {
         ++logGeneration; logs.splice(0); state.logsCleared = true; render(); toast("현재 화면의 기록만 비웠어요.");
       } else if (action === "expand-logs") { state.logsExpanded = !state.logsExpanded; render(); }
+    },
+    async onSubmit(form) {
+      if (!active) return;
+      const ticket = epoch;
+      const data = new FormData(form);
+      if (form.dataset.form === "save-booth") {
+        const editing = Boolean(form.dataset.booth);
+        const id = form.dataset.booth || String(data.get("id") || "").trim();
+        const name = String(data.get("name") || "").trim();
+        const location = String(data.get("location") || "").trim() || null;
+        if ((!editing && !/^[a-z][a-z0-9-]{1,39}$/.test(id)) || !name) {
+          throw new Error("부스 ID와 이름을 확인해 주세요.");
+        }
+        const booth = await service.saveBooth({ id, name, location }, editing);
+        if (!active || ticket !== epoch) return;
+        const index = booths.findIndex(item => item.id === id);
+        if (index < 0) {
+          const counts = booths.map((_, i) => state.metrics.counts[i] ?? "—");
+          booths.push(booth);
+          state.metrics.counts = [...counts, 0];
+        } else {
+          booths[index] = booth;
+        }
+        if (form.isConnected) ui.closeModal();
+        render();
+        toast(editing ? "부스 정보를 저장했어요." : "부스를 등록했어요. 관리에서 운영진 계정을 발급할 수 있어요.");
+      } else if (form.dataset.form === "manage-operator") {
+        await service.manageBoothOperator(form.dataset.booth, form.dataset.task, data.get("password") ?? undefined);
+        if (!active || ticket !== epoch) return;
+        if (form.isConnected) ui.closeModal();
+        toast("운영진 계정에 변경을 적용했어요.");
+      }
     },
   });
   window.addEventListener("pagehide", dispose, { once: true });

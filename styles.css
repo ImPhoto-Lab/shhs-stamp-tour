@@ -1270,6 +1270,16 @@ button:disabled {
   padding: 24px 15px;
   min-width: 0;
 }
+#club-festival-suite .ft-admin-booth-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+#club-festival-suite .ft-admin-booth-actions .ft-link-button {
+  padding: 8px 4px;
+  white-space: nowrap;
+}
 #club-festival-suite .ft-admin-heading {
   display: flex;
   justify-content: space-between;
@@ -1384,10 +1394,12 @@ button:disabled {
   font-size: 12px;
   font-weight: 700;
   word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 #club-festival-suite .ft-admin-booth small {
   font-size: 11px;
   color: var(--ft-muted);
+  overflow-wrap: anywhere;
 }
 #club-festival-suite .ft-admin-booth-count {
   text-align: right;

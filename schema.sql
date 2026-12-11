@@ -415,24 +415,29 @@ AS $$
     ORDER BY r.rank ASC;
 $$;
 
--- Auth 신규 계정은 항상 일반 권한으로 생성합니다. 운영진 지정은 관리 콘솔에서 합니다.
+-- 일반 가입은 L1으로 생성합니다. Auth Admin API만 설정할 수 있는 app_metadata로 L2를 연결합니다.
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'public'
 AS $$
+DECLARE
+  operator_club TEXT := NEW.raw_app_meta_data->>'stamp_tour_operator_club';
 BEGIN
   INSERT INTO public.users (id, student_id, name, role, is_approved, club_id)
   VALUES (
     NEW.id,
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'name', '사용자'),
-    'L1',
+    CASE WHEN operator_club IS NULL THEN 'L1' ELSE 'L2' END,
     true,
-    NULL
+    operator_club
   )
   ON CONFLICT (student_id) DO NOTHING;
+  IF NOT FOUND AND operator_club IS NOT NULL THEN
+    RAISE EXCEPTION 'Booth operator ID already exists' USING ERRCODE = '23505';
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -452,6 +457,22 @@ ALTER TABLE public.clubs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "clubs_select_all" ON public.clubs;
 CREATE POLICY "clubs_select_all" ON public.clubs
   FOR SELECT TO public USING (true);
+DROP POLICY IF EXISTS "clubs_insert_admin" ON public.clubs;
+CREATE POLICY "clubs_insert_admin" ON public.clubs FOR INSERT TO authenticated
+  WITH CHECK (
+    (SELECT public.get_my_role()) = 'L3'
+    AND club_id ~ '^[a-z][a-z0-9-]{1,39}$'
+    AND name = btrim(name) AND char_length(name) BETWEEN 1 AND 80
+    AND (location IS NULL OR (location = btrim(location) AND char_length(location) BETWEEN 1 AND 120))
+  );
+DROP POLICY IF EXISTS "clubs_update_admin" ON public.clubs;
+CREATE POLICY "clubs_update_admin" ON public.clubs FOR UPDATE TO authenticated
+  USING ((SELECT public.get_my_role()) = 'L3')
+  WITH CHECK (
+    (SELECT public.get_my_role()) = 'L3'
+    AND name = btrim(name) AND char_length(name) BETWEEN 1 AND 80
+    AND (location IS NULL OR (location = btrim(location) AND char_length(location) BETWEEN 1 AND 120))
+  );
 
 -- 5.2 users
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
@@ -500,6 +521,7 @@ REVOKE INSERT (id, student_id, name, role, is_approved, club_id, active_session_
   REFERENCES (id, student_id, name, role, is_approved, club_id, active_session_id, created_at)
   ON public.users FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.clubs TO anon, authenticated;
+GRANT INSERT (club_id, name, location), UPDATE (name, location) ON public.clubs TO authenticated;
 GRANT SELECT ON public.users, public.stamps, public.stamp_logs TO authenticated;
 GRANT UPDATE (active_session_id) ON public.users TO authenticated;
 
@@ -596,6 +618,4 @@ INSERT INTO public.clubs (club_id, name, location) VALUES
   ('booth-03', '총학생회 굿즈 나눔', '학생회관 1층 나눔터'),
   ('booth-04', '요리동아리 타코야끼', '학생식당 앞 푸드존'),
   ('booth-05', '사진동아리 네컷사진', '중앙도서관 앞 포토존')
-ON CONFLICT (club_id) DO UPDATE SET 
-  name = EXCLUDED.name,
-  location = EXCLUDED.location;
+ON CONFLICT (club_id) DO NOTHING;
