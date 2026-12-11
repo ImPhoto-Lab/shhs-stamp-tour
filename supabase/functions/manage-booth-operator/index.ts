@@ -54,7 +54,7 @@ Deno.serve(async (request) => {
 
   if (action === "create") {
     if (operator) return reply(409, "해당 부스 ID의 계정이 이미 있어요.");
-    const { error } = await db.auth.admin.createUser({
+    const { data: issued, error } = await db.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
@@ -65,7 +65,13 @@ Deno.serve(async (request) => {
       return reply(409, "해당 부스 ID의 로그인 계정이 이미 있어요.");
     }
     if (error?.code === "weak_password") return reply(400, "프로젝트의 비밀번호 조건을 충족해 주세요.");
-    return error ? reply(502, "운영진 계정을 발급하지 못했어요. 계정 또는 서버 설정을 확인해 주세요.") : reply(201);
+    if (error || !issued.user) return reply(502, "운영진 계정을 발급하지 못했어요. 계정 또는 서버 설정을 확인해 주세요.");
+    const { data: profile, error: profileError } = await db.from("users")
+      .select("role, club_id, is_approved").eq("id", issued.user.id).maybeSingle();
+    if (profileError || profile?.role !== "L2" || profile.club_id !== boothId || !profile.is_approved) {
+      return reply(502, "로그인 계정은 발급됐지만 부스 권한을 확인하지 못했어요.");
+    }
+    return reply(201);
   }
 
   if (operator?.role !== "L2" || (action === "link" ? operator.club_id !== null : operator.club_id !== boothId)) {

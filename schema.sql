@@ -425,6 +425,18 @@ AS $$
 DECLARE
   operator_club TEXT := NEW.raw_app_meta_data->>'stamp_tour_operator_club';
 BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    UPDATE public.users
+    SET role = 'L2', club_id = operator_club, is_approved = true
+    WHERE id = NEW.id AND student_id = NEW.email AND role = 'L1' AND club_id IS NULL;
+    IF NOT FOUND AND NOT EXISTS (
+      SELECT 1 FROM public.users
+      WHERE id = NEW.id AND student_id = NEW.email AND role = 'L2' AND club_id = operator_club
+    ) THEN
+      RAISE EXCEPTION 'Booth operator ID already exists' USING ERRCODE = '23505';
+    END IF;
+    RETURN NEW;
+  END IF;
   INSERT INTO public.users (id, student_id, name, role, is_approved, club_id)
   VALUES (
     NEW.id,
@@ -447,6 +459,15 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+-- Auth may set app_metadata in a separate UPDATE during account creation.
+DROP TRIGGER IF EXISTS on_auth_booth_metadata ON auth.users;
+CREATE TRIGGER on_auth_booth_metadata
+  AFTER UPDATE OF raw_app_meta_data ON auth.users
+  FOR EACH ROW
+  WHEN (NEW.raw_app_meta_data->>'stamp_tour_operator_club' IS NOT NULL
+    AND (OLD.raw_app_meta_data->>'stamp_tour_operator_club') IS DISTINCT FROM
+        (NEW.raw_app_meta_data->>'stamp_tour_operator_club'))
+  EXECUTE FUNCTION public.handle_new_user();
 
 -- ====================================================================
 -- 5. Row Level Security (RLS) 정책 설정
