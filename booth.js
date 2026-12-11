@@ -308,7 +308,7 @@
         ${statusbar()}
         <header class="ft-header">
           <div class="ft-brand">
-            <span class="ft-brandmark">${I(b.icon || "store")}</span>
+            <span class="ft-brandmark">${I(b.icon || service.defaultBoothIcon)}</span>
             <div>
               <span class="ft-header-label">${E(config.eventName)} · 부스 운영 콘솔</span>
               ${E(b.name)}

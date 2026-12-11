@@ -71,7 +71,7 @@ HTML/CSS/Vanilla JS와 Supabase(PostgreSQL, Auth, RPC, RLS, Realtime)를 사용�
 
 ## 행사 커스텀
 
-`config.js`에서 행사명, 화면 문구, 크레딧, 학번 입력 규칙, 부스 아이콘을 설정합니다. 아이콘 맵의 키는 DB의 `club_id`와 정확히 같아야 합니다.
+`config.js`에서 행사명, 화면 문구, 크레딧, 학번 입력 규칙을 설정합니다. 부스 아이콘은 관리자 화면의 부스 추가 또는 수정에서 선택하며 기본값은 나침반입니다. 기존 DB에서는 새 프런트를 배포하기 전에 `schema.sql`의 `clubs.icon` 컬럼과 해당 컬럼의 쓰기 권한을 적용합니다.
 
 ```javascript
 auth: {

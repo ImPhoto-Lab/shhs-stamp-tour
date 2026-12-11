@@ -181,6 +181,7 @@
 
   function showBoothForm(booth) {
     const id = E(booth?.id || "");
+    const icon = booth?.icon || service.defaultBoothIcon;
     ui.showModal(booth ? "부스 정보" : "부스 추가", `
       <form class="ft-form" data-form="save-booth" data-booth="${id}">
         <label for="ft-manage-booth-id">부스 ID
@@ -192,6 +193,15 @@
         </label>
         <label for="ft-manage-booth-location">위치 (선택)
           <input id="ft-manage-booth-location" name="location" value="${E(booth?.locationValue || "")}" maxlength="120">
+        </label>
+        <label for="ft-manage-booth-icon">부스 아이콘
+          <span class="ft-booth-icon-picker">
+            <span class="ft-admin-booth-icon" data-booth-icon-preview>${I(icon)}</span>
+            <select id="ft-manage-booth-icon" name="icon">
+              ${Object.entries(service.boothIcons).map(([value, label]) =>
+                `<option value="${value}" ${value === icon ? "selected" : ""}>${label}</option>`).join("")}
+            </select>
+          </span>
         </label>
         <div class="ft-error" role="alert"></div>
         <button type="submit" class="ft-primary">${booth ? "변경 저장" : "부스 등록"}</button>
@@ -374,10 +384,11 @@
         const id = form.dataset.booth || String(data.get("id") || "").trim();
         const name = String(data.get("name") || "").trim();
         const location = String(data.get("location") || "").trim() || null;
+        const icon = String(data.get("icon") || service.defaultBoothIcon);
         if ((!editing && !/^[a-z][a-z0-9-]{1,39}$/.test(id)) || !name) {
           throw new Error("부스 ID와 이름을 확인해 주세요.");
         }
-        const booth = await service.saveBooth({ id, name, location }, editing);
+        const booth = await service.saveBooth({ id, name, location, icon }, editing);
         if (!active || ticket !== epoch) return;
         const index = booths.findIndex(item => item.id === id);
         if (index < 0) {
@@ -412,6 +423,13 @@
   window.addEventListener("pagehide", dispose, { once: true });
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   init();
+  root.addEventListener("change", (event) => {
+    const select = event.target;
+    if (select.id !== "ft-manage-booth-icon" || !Object.hasOwn(service.boothIcons, select.value)) return;
+    const preview = select.form.querySelector("[data-booth-icon-preview]");
+    preview.innerHTML = I(select.value);
+    ui.syncIcons();
+  });
   root.addEventListener("input", (event) => {
     if (event.target.id !== "ft-admin-search") return;
     state.search = event.target.value.trim();

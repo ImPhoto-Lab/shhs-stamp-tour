@@ -36,18 +36,7 @@ window.APP_CONFIG = {
     copyright: "© 2026 Festival Stamp Tour System. All Rights Reserved."
   },
 
-  // 4. 부스별 전용 아이콘 오버라이드 맵 (Lucide 아이콘 이름)
-  // 💡 DB 수정 없이 특정 부스 ID에 원하는 아이콘을 바로 지정할 수 있습니다.
-  boothIcons: {
-    "booth01": "robot",
-    "booth02": "music",
-    "booth03": "gift",
-    "booth04": "soup",
-    "booth05": "camera",
-    "club-code": "code-xml"
-  },
-
-  // 5. 학생 화면 3단 탭 메뉴 라벨
+  // 4. 학생 화면 3단 탭 메뉴 라벨
   menu: {
     main: "도장판",
     ranking: "학생 랭킹",
@@ -55,7 +44,7 @@ window.APP_CONFIG = {
     credits: "크레딧"
   },
 
-  // 6. 명예의 전당 / 시상대(Podium) 헤더 문구
+  // 5. 명예의 전당 / 시상대(Podium) 헤더 문구
   podium: {
     student: {
       badge: "HALL OF FAME",
@@ -69,7 +58,7 @@ window.APP_CONFIG = {
     }
   },
 
-  // 7. 학생 화면(L1) 세부 텍스트
+  // 6. 학생 화면(L1) 세부 텍스트
   student: {
     loginTitle: "나만의 <span class=\"ft-highlight\">도장판</span>을<br>채워볼까요?",
     loginDesc: "동아리를 만나고, 오늘의 순간을 모아요.",
@@ -84,7 +73,7 @@ window.APP_CONFIG = {
     locationDefault: "위치 안내 준비 중"
   },
 
-  // 8. 완주 축하 연출 텍스트
+  // 7. 완주 축하 연출 텍스트
   completion: {
     bannerTitle: "도장판을 모두 채웠어요!",
     bannerButton: "축하 보기",
@@ -93,7 +82,7 @@ window.APP_CONFIG = {
     prizeNote: "경품 조건과 수령 방법은<br>행사 안내 확정 후 표시됩니다."
   },
 
-  // 9. 부스 운영진 화면(L2) 세부 텍스트
+  // 8. 부스 운영진 화면(L2) 세부 텍스트
   booth: {
     title: "방문 학생에게<br><span class=\"ft-highlight\">스탬프를 지급해 주세요.</span>",
     desc: "학생이 제시한 QR을 스캔하거나, 학번을 직접 입력할 수 있어요.",
@@ -110,7 +99,7 @@ window.APP_CONFIG = {
     recentFeedEmpty: "아직 적립된 학생이 없어요."
   },
 
-  // 10. 관리자 화면(L3) 텍스트
+  // 9. 관리자 화면(L3) 텍스트
   admin: {
     title: "오늘의 축제, <span class=\"ft-highlight\">한눈에.</span>",
     desc: "학생들의 방문과 도장 적립 현황을 실시간으로 확인해요.",
@@ -125,7 +114,7 @@ window.APP_CONFIG = {
     btnLogout: "로그아웃"
   },
 
-  // 11. 포털 로그인 화면 텍스트
+  // 10. 포털 로그인 화면 텍스트
   portal: {
     mobileTitle: "설렘을 더하는<br><span class=\"ft-highlight\">운영진 로그인</span>",
     mobileDesc: "담당하는 역할을 선택해 주세요.",
@@ -142,7 +131,7 @@ window.APP_CONFIG = {
     btnBackToStudent: "학생 화면으로 돌아가기"
   },
 
-  // 12. 제작 크레딧(Credits) 정보
+  // 11. 제작 크레딧(Credits) 정보
   credits: {
     title: "제작 크레딧",
     subtitle: "Festival Stamp Tour System",

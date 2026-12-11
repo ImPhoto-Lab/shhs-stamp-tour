@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS public.clubs (
     location TEXT,
     created_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT 'compass'
+  CONSTRAINT clubs_icon_allowed CHECK (icon IN (
+    'compass', 'code-xml', 'bot', 'music', 'guitar', 'camera', 'flask-conical',
+    'palette', 'dices', 'play', 'soup', 'gift', 'book-open', 'mic', 'trophy'
+  ));
 
 -- 2.2 사용자/운영진 프로필 테이블
 CREATE TABLE IF NOT EXISTS public.users (
@@ -579,7 +584,7 @@ REVOKE INSERT (id, student_id, name, role, is_approved, club_id, active_session_
   REFERENCES (id, student_id, name, role, is_approved, club_id, active_session_id, created_at)
   ON public.users FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.clubs TO anon, authenticated;
-GRANT INSERT (club_id, name, location), UPDATE (name, location) ON public.clubs TO authenticated;
+GRANT INSERT (club_id, name, location, icon), UPDATE (name, location, icon) ON public.clubs TO authenticated;
 GRANT DELETE ON public.clubs TO authenticated;
 GRANT SELECT ON public.users, public.stamps, public.stamp_logs TO authenticated;
 GRANT UPDATE (active_session_id) ON public.users TO authenticated;
