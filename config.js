@@ -18,7 +18,7 @@ window.APP_CONFIG = {
   // 2. 인증 및 학생 식별 규칙 설정
   auth: {
     domain: "@festival.com",          // 내부 식별용 가상 이메일 도메인
-    studentIdPattern: "^\\d{4,8}$",   // 학번 정규식 (기본: 4~8자리 숫자, 필요시 "^[A-Za-z0-9]{4,10}$" 등으로 변경 가능)
+    studentIdPattern: "^\\d{5}$",   // 서현고 5자리 숫자 학번
     studentIdPlaceholder: "학번을 입력하세요 (예: 20101)",
     studentIdHelp: "5자리 숫자 학번"
   },
