@@ -46,6 +46,23 @@
     return `<section class="ft-progress-card"><div class="ft-progress-top"><div><span class="ft-progress-label">${E(label)}</span><div class="ft-count">${n}<span> / ${booths.length}</span></div></div><div class="ft-progress-sticker" aria-hidden="true">${I((booths.length > 0 && n === booths.length) ? "party-popper" : "sparkles")}</div></div><div class="ft-progress" role="progressbar" aria-label="도장 수집" aria-valuemin="0" aria-valuemax="${booths.length}" aria-valuenow="${n}"><div style="width:${(booths.length ? n / booths.length : 0) * 100}%"></div></div><div class="ft-progress-note"><span>${(booths.length > 0 && n === booths.length) ? "모든 순간을 모았어요!" : `완주까지 ${booths.length - n}개 남았어요`}</span><span>${Math.round((booths.length ? n / booths.length : 0) * 100)}%</span></div></section>`;
   }
 
+  function guidanceItems(kind) {
+    return guidance.filter(item => item.kind === kind).map(item => `
+      <article class="ft-guidance-item">
+        <h3>${E(item.title)}</h3>
+        <p>${E(item.body)}</p>
+      </article>`).join("");
+  }
+
+  function guidanceSection(kind, title) {
+    const items = guidanceItems(kind);
+    return items ? `<section class="ft-guidance-section" aria-label="${title}"><h2>${title}</h2>${items}</section>` : "";
+  }
+
+  function completionPrize() {
+    return guidanceItems("prize") || window.APP_CONFIG?.completion?.prizeNote || "경품 조건과 수령 방법은<br>행사 안내 확정 후 표시됩니다.";
+  }
+
   function stampGrid() {
     const cConf = window.APP_CONFIG?.completion || {};
     const sConf = window.APP_CONFIG?.student || {};
@@ -54,7 +71,7 @@
     const heading = sConf.gridHeading || "어떤 도장을 모아볼까?";
     const empty = sConf.emptyBooths || "아직 등록된 부스가 없어요.";
 
-    return `<section>${(booths.length > 0 && state.stamps.length === booths.length) ? `<div class="ft-complete-banner">${I("party-popper")}<b>${E(bannerTitle)}</b><button type="button" class="cursor-interaction" data-action="complete">${E(bannerBtn)}</button></div>` : ""}<div class="ft-section-heading"><h2>${E(heading)}</h2><span>${booths.length}개 부스</span></div><div class="ft-booth-grid">${!booths.length ? `<div class="ft-empty">${E(empty)}</div>` : ""}${booths.map((b, i) => `<div class="ft-stamp-card ${state.stamps.includes(b.id) ? "done" : ""}" style="--sticker-color:${colors[i % 4]};--tilt:${[-8, 6, -5, 5][i % 4]}deg" aria-label="${E(b.name)}, ${E(b.location)}, ${state.stamps.includes(b.id) ? "방문 완료" : "방문 전"}">${state.stamps.includes(b.id) ? `<span class="ft-stamp-check">${I("circle-check")}</span>` : ""}<span class="ft-sticker">${I(b.icon)}</span><h3>${E(b.name)}</h3><span class="ft-location">${I("map-pin")}${E(b.location || (sConf.locationDefault || "위치 안내 준비 중"))}</span></div>`).join("")}</div></section>`;
+    return `${guidanceSection("notice", "공지사항")}${guidanceSection("prize", "경품 안내")}<section>${(booths.length > 0 && state.stamps.length === booths.length) ? `<div class="ft-complete-banner">${I("party-popper")}<b>${E(bannerTitle)}</b><button type="button" class="cursor-interaction" data-action="complete">${E(bannerBtn)}</button></div>` : ""}<div class="ft-section-heading"><h2>${E(heading)}</h2><span>${booths.length}개 부스</span></div><div class="ft-booth-grid">${!booths.length ? `<div class="ft-empty">${E(empty)}</div>` : ""}${booths.map((b, i) => `<div class="ft-stamp-card ${state.stamps.includes(b.id) ? "done" : ""}" style="--sticker-color:${colors[i % 4]};--tilt:${[-8, 6, -5, 5][i % 4]}deg" aria-label="${E(b.name)}, ${E(b.location)}, ${state.stamps.includes(b.id) ? "방문 완료" : "방문 전"}">${state.stamps.includes(b.id) ? `<span class="ft-stamp-check">${I("circle-check")}</span>` : ""}<span class="ft-sticker">${I(b.icon)}</span><h3>${E(b.name)}</h3><span class="ft-location">${I("map-pin")}${E(b.location || (sConf.locationDefault || "위치 안내 준비 중"))}</span></div>`).join("")}</div></section>`;
   }
 
   function studentRanking() {
@@ -67,7 +84,7 @@
       )
       .join(
         "",
-      )}<p class="ft-rules">상단 시상대는 순위별 대표 학생과 함께 오른 인원수를 표시해요. 도장이 많은 순서로 집계하고, 동점이면 마지막 도장을 먼저 모은 학생이 앞서요.</p><p class="ft-rules">경품 조건과 수령 방법은 행사 안내 확정 후 표시됩니다.</p>`;
+      )}<p class="ft-rules">상단 시상대는 순위별 대표 학생과 함께 오른 인원수를 표시해요. 도장이 많은 순서로 집계하고, 동점이면 마지막 도장을 먼저 모은 학생이 앞서요.</p>${guidanceSection("prize", "경품 안내") || '<p class="ft-rules">경품 조건과 수령 방법은 행사 안내 확정 후 표시됩니다.</p>'}`;
   }
 
   function clubRanking() {
@@ -85,7 +102,7 @@
       ${podium(false, "club") || `<div class="ft-club-ranking-hero">${sparks()}<span class="ft-chip">${I("trophy")}CLUB RANKING</span><h2>오늘의 <span class="ft-highlight">인기 동아리</span></h2><p>어떤 동아리를 가장 많이 만났을까요?<br>도장을 적립한 학생이 많은 순서예요.</p></div>`}
       <div class="ft-section-heading"><h2>동아리 랭킹</h2><button type="button" class="ft-icon-button cursor-interaction" aria-label="동아리 랭킹 새로고침" data-action="refresh" ${state.clubRankingLoading ? "disabled" : ""}>${I("rotate-cw")}</button></div>
       ${status}
-      ${rows.length ? `<ol class="ft-club-ranking-list" role="list">${rows.map(row => `<li class="ft-club-rank${row.rank && row.rank <= 3 ? ` ft-club-rank-top ft-club-rank-${row.rank}` : ""}" data-club-id="${E(row.id)}"><span class="ft-club-rank-position" aria-label="${row.rank ? `${row.rank}위` : "방문 기록 없음"}">${row.rank || "—"}</span><span class="ft-club-rank-icon" aria-hidden="true">${I(icons.get(row.id) || "store")}</span><div class="ft-club-rank-info"><h3>${E(row.name)}</h3><span>${I("map-pin")}${E(row.location || "위치 안내 준비 중")}</span></div><div class="ft-club-rank-count"><b>${row.count.toLocaleString("ko-KR")}<small>명</small></b><span>방문 학생</span></div></li>`).join("")}</ol>` : ""}
+      ${rows.length ? `<ol class="ft-club-ranking-list" role="list">${rows.map(row => `<li class="ft-club-rank${row.rank && row.rank <= 3 ? ` ft-club-rank-top ft-club-rank-${row.rank}` : ""}" data-club-id="${E(row.id)}"><span class="ft-club-rank-position" aria-label="${row.rank ? `${row.rank}위` : "방문 기록 없음"}">${row.rank || "—"}</span><span class="ft-club-rank-icon" aria-hidden="true">${I(icons.get(row.id) || service.defaultBoothIcon)}</span><div class="ft-club-rank-info"><h3>${E(row.name)}</h3><span>${I("map-pin")}${E(row.location || "위치 안내 준비 중")}</span></div><div class="ft-club-rank-count"><b>${row.count.toLocaleString("ko-KR")}<small>명</small></b><span>방문 학생</span></div></li>`).join("")}</ol>` : ""}
       <p class="ft-rules">방문 학생 수가 같으면 공동 순위예요. 아직 방문 기록이 없는 동아리는 순위 없이 표시해요.</p>
     </section>`;
   }
@@ -271,11 +288,10 @@
       const cConf = window.APP_CONFIG?.completion || {};
       const cModalTitle = cConf.modalTitle || "도장판이<br><span class=\"ft-highlight\">반짝반짝 완성!</span>";
       const cModalDesc = cConf.modalDesc || "모든 부스를 만났어요.<br>오늘의 발견을 오래 기억해 주세요.";
-      const prizeNote = cConf.prizeNote || "경품 조건과 수령 방법은<br>행사 안내 확정 후 표시됩니다.";
 
       showModal(
         "완주를 축하해요",
-        `<div class="ft-celebration">${sparks()}<div class="ft-place ft-place-1"><div class="ft-medal-art"><span class="ft-crown">${I("crown")}</span><div class="ft-medal-seal">${I("sparkles")}</div></div></div><h3>${cModalTitle}</h3><p>${E(state.studentName)}님, ${booths.length}개 부스를 모두 만났어요.<br>${cModalDesc}</p><div class="ft-prize-note">${prizeNote}</div><button type="button" class="ft-primary cursor-interaction" data-action="close-modal">내 도장판 보기</button></div>`,
+        `<div class="ft-celebration">${sparks()}<div class="ft-place ft-place-1"><div class="ft-medal-art"><span class="ft-crown">${I("crown")}</span><div class="ft-medal-seal">${I("sparkles")}</div></div></div><h3>${cModalTitle}</h3><p>${E(state.studentName)}님, ${booths.length}개 부스를 모두 만났어요.<br>${cModalDesc}</p><div class="ft-prize-note" id="ft-completion-prize">${completionPrize()}</div><button type="button" class="ft-primary cursor-interaction" data-action="close-modal">내 도장판 보기</button></div>`,
       );
     }
   }
@@ -284,9 +300,27 @@
   const service = window.StampTourService;
   let activeStudent = null, boardVersion = 0, rankingVersion = 0, clubRankingVersion = 0;
   let pageLeaving = false;
+  let guidance = [], guidanceVersion = 0;
+  async function loadGuidance() {
+    const student = activeStudent, ticket = ++guidanceVersion;
+    let rows;
+    try {
+      rows = await service.eventGuidance();
+    } catch (_) {
+      return;
+    }
+    if (student !== activeStudent || ticket !== guidanceVersion || pageLeaving) return;
+    if (JSON.stringify(rows) === JSON.stringify(guidance)) return;
+    guidance = rows;
+    render();
+    const prize = root.querySelector("#ft-completion-prize");
+    if (prize) prize.innerHTML = completionPrize();
+  }
+
   async function loadBoard(refreshClubs = true) {
     if (!activeStudent) return false;
     const current = activeStudent, ticket = ++boardVersion;
+    if (refreshClubs) void loadGuidance();
     try {
       const [clubs, stamps] = await Promise.all([
         refreshClubs ? service.clubs() : Promise.resolve([...booths]),

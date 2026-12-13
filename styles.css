@@ -913,7 +913,8 @@ button:disabled {
   margin-bottom: 16px;
 }
 #club-festival-suite .ft-form input,
-#club-festival-suite .ft-form select {
+#club-festival-suite .ft-form select,
+#club-festival-suite .ft-form textarea {
   display: block;
   width: 100%;
   min-height: 48px;
@@ -923,6 +924,58 @@ button:disabled {
   border-radius: 11px;
   font-size: 16px;
   margin-top: 7px;
+}
+#club-festival-suite .ft-form textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+#club-festival-suite .ft-guidance-manage {
+  margin-top: 12px;
+}
+#club-festival-suite .ft-guidance-section {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+}
+#club-festival-suite .ft-guidance-section h2 {
+  font-size: 15px;
+}
+#club-festival-suite .ft-guidance-item {
+  padding: 12px;
+  background: var(--ft-paper);
+  border: 1px solid var(--ft-line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+#club-festival-suite .ft-guidance-item h3 {
+  font-size: 14px;
+}
+#club-festival-suite .ft-guidance-item p {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+#club-festival-suite .ft-guidance-admin-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+#club-festival-suite .ft-guidance-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--ft-line);
+  overflow-wrap: anywhere;
+}
+#club-festival-suite .ft-guidance-admin-row small {
+  display: block;
+  color: var(--ft-muted);
+}
+#club-festival-suite .ft-guidance-admin-row button {
+  flex-shrink: 0;
 }
 #club-festival-suite .ft-form input::placeholder {
   color: #a294a8;
@@ -1270,6 +1323,29 @@ button:disabled {
   padding: 24px 15px;
   min-width: 0;
 }
+#club-festival-suite .ft-admin-booth-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+#club-festival-suite .ft-admin-booth-actions .ft-link-button {
+  padding: 8px 4px;
+  white-space: nowrap;
+}
+#club-festival-suite .ft-admin-delete {
+  color: #a13738;
+}
+#club-festival-suite .ft-booth-icon-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 7px;
+}
+#club-festival-suite .ft-booth-icon-picker select {
+  min-width: 0;
+  margin-top: 0;
+}
 #club-festival-suite .ft-admin-heading {
   display: flex;
   justify-content: space-between;
@@ -1384,10 +1460,12 @@ button:disabled {
   font-size: 12px;
   font-weight: 700;
   word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 #club-festival-suite .ft-admin-booth small {
   font-size: 11px;
   color: var(--ft-muted);
+  overflow-wrap: anywhere;
 }
 #club-festival-suite .ft-admin-booth-count {
   text-align: right;
@@ -2077,6 +2155,7 @@ button:disabled {
   max-width: 1440px;
 }
 #club-festival-suite .ft-form input,
+#club-festival-suite .ft-form textarea,
 #club-festival-suite .ft-search input {
   font-size: 16px;
 }
