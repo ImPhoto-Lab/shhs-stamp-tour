@@ -14,7 +14,8 @@
     localStorage.removeItem("current_session_token");
   };
   const profileFields = "role, is_approved, club_id, active_session_id";
-  const boothFields = "club_id, name, location, icon";
+  const boothFields = "club_id, name, location, icon, created_at";
+  const adminBoothFields = `${boothFields}, stamp_grants_paused_by_alert`;
   const defaultBoothIcon = "compass";
   const boothIcons = Object.freeze({
     compass: "나침반 (기본)",
@@ -60,27 +61,27 @@
     }), "학생 등록에 실패했어요. 연결과 서버 설정을 확인해 주세요.");
     if (!response.data?.success) throw new Error(response.data?.message || "학생 정보를 등록하지 못했어요.");
   }
-  async function clubs() {
-    const response = result(await client().from("clubs").select(boothFields), "부스 목록을 불러오지 못했어요.");
+  async function clubs(includeGrantState = false) {
+    const response = result(await client().from("clubs").select(includeGrantState ? adminBoothFields : boothFields), "부스 목록을 불러오지 못했어요.");
     return (response.data || []).map(formatBooth);
   }
   function formatBooth(booth) {
     const icon = Object.hasOwn(boothIcons, booth.icon) ? booth.icon : defaultBoothIcon;
-    return { id: booth.club_id, name: booth.name, location: booth.location || (window.APP_CONFIG?.student?.locationDefault || "위치 안내 준비 중"), locationValue: booth.location, icon };
+    return { id: booth.club_id, name: booth.name, location: booth.location || (window.APP_CONFIG?.student?.locationDefault || "위치 안내 준비 중"), locationValue: booth.location, icon, createdAt: booth.created_at, pausedAlertId: booth.stamp_grants_paused_by_alert };
   }
   async function saveBooth({ id, name, location, icon }, editing) {
     if (!Object.hasOwn(boothIcons, icon)) throw new Error("목록에 있는 부스 아이콘을 선택해 주십시오.");
     const table = client().from("clubs");
     const changes = { name, location, icon };
     const query = editing ? table.update(changes).eq("club_id", id) : table.insert({ club_id: id, ...changes });
-    const response = await query.select(boothFields).single();
+    const response = await query.select(adminBoothFields).single();
     if (response.error?.code === "23505") throw new Error("이미 등록된 부스 ID예요.");
     return formatBooth(result(response, "부스를 저장하지 못했어요. 입력값과 관리자 권한을 확인해 주세요.").data);
   }
   async function deleteBooth(id) {
     const response = await client().from("clubs").delete().eq("club_id", id).select("club_id").maybeSingle();
     if (response.error?.code === "23503" || (!response.error && !response.data)) {
-      throw new Error("삭제할 수 없습니다. 운영진 연결이나 적립·인증 기록이 남아 있는지 확인해 주십시오.");
+      throw new Error("삭제할 수 없습니다. 운영진 연결이나 지급 기록이 남아 있는지 확인해 주십시오.");
     }
     result(response, "부스를 삭제하지 못했습니다. 연결과 관리자 권한을 확인해 주십시오.");
   }
@@ -95,7 +96,7 @@
     const table = client().from("event_guidance");
     const query = id ? table.update(changes).eq("id", id) : table.insert(changes);
     const response = await query.select(guidanceFields).single();
-    return result(response, "안내문구를 저장하지 못했습니다. 입력값과 관리자 권한을 확인해 주십시오.").data;
+    return result(response, "안내 문구를 저장하지 못했습니다. 입력값과 관리자 권한을 확인해 주십시오.").data;
   }
   async function boothOperator(boothId) {
     const email = `${boothId.toLowerCase()}${authDomain().toLowerCase()}`;
@@ -261,7 +262,48 @@
     });
   }
   async function initialLogs() {
-    return result(await client().from("stamp_logs").select("*").order("created_at", { ascending: false }).limit(20), "최근 인증 기록을 불러오지 못했어요.").data || [];
+    return result(await client().from("stamp_logs").select("*").order("created_at", { ascending: false }).limit(20), "최근 지급 기록을 불러오지 못했어요.").data || [];
+  }
+  async function boothBurstHistory(boothId, beforeId) {
+    const pageSize = 10;
+    const query = client().from("stamp_logs").select("id, created_at, burst_count, burst_window_seconds")
+      .eq("club_id", boothId).eq("status", "SUCCESS").gt("burst_count", 0)
+      .order("id", { ascending: false }).limit(pageSize + 1);
+    if (beforeId) query.lt("id", beforeId);
+    const { data } = result(await query, "감지 기록을 불러오지 못했어요.");
+    const records = data.slice(0, pageSize);
+    return { records, nextBeforeId: data.length > pageSize ? records.at(-1).id : null };
+  }
+  async function boothStampHistory(boothId, studentId, beforeId) {
+    const pageSize = 10;
+    const query = client().from("stamps").select("id, student_id, created_at")
+      .eq("club_id", boothId).order("id", { ascending: false }).limit(pageSize + 1);
+    if (studentId) query.in("student_id", [studentId, `${studentId}@festival.com`]);
+    if (beforeId) query.lt("id", beforeId);
+    const response = result(await query, "지급 기록을 불러오지 못했어요.");
+    const records = response.data.slice(0, pageSize);
+    if (records.length) {
+      const ids = [...new Set(records.flatMap(row => {
+        const number = row.student_id.split("@")[0];
+        return [row.student_id, number, `${number}@festival.com`];
+      }))];
+      const profiles = result(await client().from("users").select("student_id, name").eq("role", "L1").in("student_id", ids),
+        "학생 이름을 불러오지 못했어요.").data;
+      const names = new Map(profiles.map(student => [student.student_id, student.name]));
+      for (const row of records) {
+        const number = row.student_id.split("@")[0];
+        row.student_name = names.get(row.student_id) || names.get(number) || names.get(`${number}@festival.com`);
+      }
+    }
+    return { records, nextBeforeId: response.data.length > pageSize ? records.at(-1).id : null };
+  }
+  async function revokeBoothStamp(boothId, stampId) {
+    return result(await client().rpc("revoke_booth_stamp", { p_club_id: boothId, p_stamp_id: stampId }),
+      "지급을 취소하지 못했어요. 다시 시도해 주세요.").data;
+  }
+  async function reviewStampBurst(id, action = "view", logIds = null) {
+    const response = await client().rpc("review_stamp_burst", { p_alert_id: id, p_action: action, p_log_ids: logIds });
+    return result(response, "감지 기록을 처리하지 못했어요. 화면을 다시 열고 시도해 주세요.").data;
   }
   function watchAdmin(onStamp, onLog) {
     const channel = client().channel("admin-hub")
@@ -269,5 +311,5 @@
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "stamp_logs" }, payload => onLog(payload.new)).subscribe();
     return () => client().removeChannel(channel);
   }
-  window.StampTourService = { savedStudent, studentLogin, clubs, defaultBoothIcon, boothIcons, saveBooth, deleteBooth, boothOperator, manageBoothOperator, eventGuidance, saveEventGuidance, studentStamps, grantStamp, recentBoothVisitors, studentRanking, clubRanking, staffLogin, staffRoute, restoreStaff, staffAccess, watchStaff, logout, visitors, watchBooth, metrics, adminRanking, initialLogs, watchAdmin };
+  window.StampTourService = { savedStudent, studentLogin, clubs, defaultBoothIcon, boothIcons, saveBooth, deleteBooth, boothOperator, manageBoothOperator, eventGuidance, saveEventGuidance, studentStamps, grantStamp, recentBoothVisitors, studentRanking, clubRanking, staffLogin, staffRoute, restoreStaff, staffAccess, watchStaff, logout, visitors, watchBooth, metrics, adminRanking, initialLogs, boothBurstHistory, boothStampHistory, revokeBoothStamp, reviewStampBurst, watchAdmin };
 })();

@@ -101,16 +101,16 @@ window.APP_CONFIG = {
 
   // 9. 관리자 화면(L3) 텍스트
   admin: {
-    title: "오늘의 축제, <span class=\"ft-highlight\">한눈에.</span>",
-    desc: "학생들의 방문과 도장 적립 현황을 실시간으로 확인해요.",
-    tabDashboard: "실시간 관제탑",
-    tabRanking: "스탬프 랭킹 & 경품 관리",
-    metricTotalStamps: "총 도장 적립",
+    title: "운영 현황",
+    desc: "부스별 도장 지급과 학생 참여를 확인해요.",
+    tabDashboard: "운영 현황",
+    tabRanking: "학생 랭킹",
+    metricTotalStamps: "전체 도장 지급",
     metricParticipants: "참여 학생",
-    metricFailed: "인증 실패 기록",
-    boothStatusTitle: "부스별 도장 현황",
-    auditLogTitle: "최근 인증 기록",
-    searchPlaceholder: "학번 또는 이름 검색...",
+    metricFailed: "지급 실패",
+    boothStatusTitle: "부스별 지급 현황",
+    auditLogTitle: "최근 지급 기록",
+    searchPlaceholder: "학번 또는 이름으로 검색",
     btnLogout: "로그아웃"
   },
 

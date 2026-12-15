@@ -3,6 +3,10 @@
   "use strict";
   const config = { eventName: window.APP_CONFIG?.festival?.subTitle || window.APP_CONFIG?.festival?.title || "동아리 발표회" };
   const colors = ["#dcc9f3", "#ffe18c", "#c5e5d4", "#ffd4be"];
+  const boothOrderLabels = { registered: "등록순", name: "이름순", location: "위치순" };
+  const boothCollator = new Intl.Collator("ko-KR", { numeric: true });
+  const compareBoothIds = (a, b) => a.id < b.id ? -1 : Number(a.id > b.id);
+  const compareBoothNames = (a, b) => boothCollator.compare(a.name, b.name) || compareBoothIds(a, b);
   const I = (name) => `<i data-lucide="${name}" aria-hidden="true"></i>`;
   const E = (value) =>
     String(value).replace(
@@ -38,12 +42,14 @@
     }
 
     const booths = [], logs = [];
+    const boothOrders = page === "student" ? ["location", "name"] : ["registered", "name", "location"];
     const state = {
       role: page === "portal" ? (params.get("role") === "admin" ? "admin" : "booth") : page,
       page: "loading", ready: false, error: "", studentTab: ["main","ranking","clubs"].includes(params.get("tab")) ? params.get("tab") : "main",
       adminTab: params.get("tab") === "ranking" ? "ranking" : "dashboard", adminDevice: "desktop",
       stamps: [], studentName: "", studentId: "", booth: params.get("boothId") || "",
       manual: false, expires: 0, issues: 0, expiredRendered: false, search: "",
+      boothOrder: boothOrders[0], unvisitedFirst: false,
       logsExpanded: false, ranking: [], studentPodium: [], myRank: null, rankingLoading: false, rankingError: "",
       clubRanking: [], clubRankingLoading: false, clubRankingError: "",
       metrics: { stamps: 0, participants: 0, counts: [], failed: 0 }, decor: 100,
@@ -63,6 +69,38 @@
     // Presentation selectors consume data already authorized by app-service.
     function rankData() { return state.ranking; }
     function totals() { return state.metrics; }
+    function boothSortControls() {
+      const options = boothOrders.map(order =>
+        `<option value="${order}"${state.boothOrder === order ? " selected" : ""}>${boothOrderLabels[order]}</option>`
+      ).join("");
+      const priority = page === "student"
+        ? `<label class="ft-booth-priority"><input type="checkbox" id="ft-booth-priority"${state.unvisitedFirst ? " checked" : ""}>미적립 우선</label>`
+        : "";
+      return `<select id="ft-booth-order" class="ft-booth-order" aria-label="부스 정렬">${options}</select>${priority}`;
+    }
+    function orderedBooths() {
+      // Keep the source index so counts and sticker colors follow their booth.
+      const rows = booths.map((booth, index) => ({
+        booth, index, location: booth.locationValue?.trim() || "",
+        registeredAt: Date.parse(booth.createdAt),
+      }));
+      const stamped = state.unvisitedFirst ? new Set(state.stamps) : null;
+      return rows.sort((a, b) => {
+        if (stamped) {
+          const priority = Number(stamped.has(a.booth.id)) - Number(stamped.has(b.booth.id));
+          if (priority) return priority;
+        }
+        if (state.boothOrder === "location") {
+          return Number(!a.location) - Number(!b.location)
+            || boothCollator.compare(a.location, b.location)
+            || compareBoothNames(a.booth, b.booth);
+        }
+        if (state.boothOrder === "name") return compareBoothNames(a.booth, b.booth);
+        const first = Number.isNaN(a.registeredAt) ? Infinity : a.registeredAt;
+        const second = Number.isNaN(b.registeredAt) ? Infinity : b.registeredAt;
+        return first - second || compareBoothIds(a.booth, b.booth);
+      });
+    }
     function persist() { /* Authentication and stamps are managed by app-service, never by the presentation. */ }
     function render() {
       if (!view) return;
@@ -82,6 +120,17 @@
       ({ view, onAction, onSubmit, onRefresh, onLogout, onRender, onModalClose } = options);
       render();
     }
+    root.addEventListener("change", (event) => {
+      const control = event.target;
+      if (control.id === "ft-booth-order" && boothOrders.includes(control.value)) {
+        state.boothOrder = control.value;
+      } else if (page === "student" && control.id === "ft-booth-priority") {
+        state.unvisitedFirst = control.checked;
+      } else {
+        return;
+      }
+      render();
+    });
     function navigate(url) {
       window.location.assign(url);
     }
@@ -228,6 +277,8 @@
       syncIcons,
       rankData,
       totals,
+      boothSortControls,
+      orderedBooths,
       persist,
       render,
       mount,

@@ -346,6 +346,43 @@ button:disabled {
   font-size: 11px;
   color: var(--ft-muted);
 }
+#club-festival-suite .ft-booth-heading {
+  flex-wrap: wrap;
+}
+#club-festival-suite .ft-booth-heading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-start: auto;
+  color: var(--ft-muted);
+  font-size: 11px;
+}
+#club-festival-suite .ft-booth-order {
+  min-height: 36px;
+  padding: 4px 7px;
+  border: 1px solid var(--ft-border, #e7dbcf);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ft-ink, #342a42);
+  font: inherit;
+  font-size: 13px;
+}
+#club-festival-suite .ft-booth-priority {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  color: var(--ft-ink);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#club-festival-suite .ft-booth-priority input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
 #club-festival-suite .ft-booth-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1115,6 +1152,10 @@ button:disabled {
   margin-bottom: 16px;
 }
 #club-festival-suite .ft-code-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   padding: 8px;
   border: 0;
   border-radius: 7px;
@@ -1336,6 +1377,24 @@ button:disabled {
 #club-festival-suite .ft-admin-delete {
   color: #a13738;
 }
+#club-festival-suite .ft-booth-form-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+#club-festival-suite .ft-booth-form-actions .ft-secondary {
+  padding-inline: 6px;
+}
+#club-festival-suite .ft-booth-form-status {
+  margin: 0 0 14px;
+  color: var(--ft-muted);
+  font-size: 13px;
+}
+#club-festival-suite .ft-booth-delete-link {
+  margin-top: 10px;
+  font-size: 12px;
+}
 #club-festival-suite .ft-booth-icon-picker {
   display: flex;
   align-items: center;
@@ -1519,6 +1578,88 @@ button:disabled {
 #club-festival-suite .ft-log-badge.fail {
   background: #fff0e4;
   color: #ae603c;
+}
+#club-festival-suite .ft-log-badge.alert {
+  background: #fff1c7;
+  color: #795600;
+}
+#club-festival-suite button.ft-log-badge {
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+#club-festival-suite .ft-review-grants {
+  max-height: 220px;
+  overflow: auto;
+  margin: 14px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--ft-line);
+  border-radius: 10px;
+}
+#club-festival-suite .ft-review-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 13px;
+}
+#club-festival-suite .ft-review-option small {
+  display: block;
+  color: var(--ft-muted);
+}
+#club-festival-suite .ft-review-select-all {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ft-line);
+  font-weight: 650;
+}
+#club-festival-suite .ft-burst-history {
+  max-height: 280px;
+  overflow: auto;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+#club-festival-suite .ft-burst-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ft-line);
+}
+#club-festival-suite .ft-burst-history small {
+  display: block;
+  color: var(--ft-muted);
+}
+#club-festival-suite .ft-burst-history button {
+  flex-shrink: 0;
+}
+#club-festival-suite .ft-burst-history-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+#club-festival-suite .ft-stamp-history-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+#club-festival-suite .ft-stamp-history-search label {
+  margin: 0;
+}
+#club-festival-suite .ft-stamp-history-search button {
+  min-height: 48px;
+}
+#club-festival-suite .ft-stamp-history-search .ft-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+#club-festival-suite .ft-stamp-history-search .ft-error:empty {
+  display: none;
 }
 #club-festival-suite .ft-empty {
   text-align: center;
