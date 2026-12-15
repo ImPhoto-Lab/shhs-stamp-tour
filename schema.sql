@@ -31,6 +31,7 @@ ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT 'co
     'compass', 'code-xml', 'bot', 'music', 'guitar', 'camera', 'flask-conical',
     'palette', 'dices', 'play', 'soup', 'gift', 'book-open', 'mic', 'trophy'
   ));
+ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS stamp_grants_paused_by_alert BIGINT;
 
 -- 2.2 사용자/운영진 프로필 테이블
 CREATE TABLE IF NOT EXISTS public.users (
@@ -61,6 +62,17 @@ CREATE TABLE IF NOT EXISTS public.stamp_logs (
     status TEXT NOT NULL,
     created_at TIMESTAMPTZ DEFAULT now()
 );
+ALTER TABLE public.stamp_logs
+  ADD COLUMN IF NOT EXISTS burst_count INTEGER,
+  ADD COLUMN IF NOT EXISTS burst_window_seconds INTEGER,
+  ADD COLUMN IF NOT EXISTS stamp_id BIGINT,
+  ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS revoked_by TEXT,
+  ADD COLUMN IF NOT EXISTS related_alert_id BIGINT,
+  ADD COLUMN IF NOT EXISTS affected_count INTEGER,
+  ADD COLUMN IF NOT EXISTS affected_students TEXT[];
+CREATE INDEX IF NOT EXISTS idx_stamp_logs_club_success_recent
+  ON public.stamp_logs(club_id, created_at DESC) WHERE status = 'SUCCESS';
 
 -- 2.5 대규모 랭킹 집계 고속화 인덱스
 CREATE INDEX IF NOT EXISTS idx_stamps_ranking ON public.stamps(student_id, created_at);
@@ -116,6 +128,13 @@ DECLARE
     v_inserted_id BIGINT;
     v_total_stamps BIGINT;
     v_club_name TEXT;
+    v_grants_paused BOOLEAN;
+    v_burst_threshold CONSTANT INTEGER := 12;
+    v_burst_window CONSTANT INTEGER := 60;
+    v_audit_at TIMESTAMPTZ;
+    v_recent_grants INTEGER;
+    v_recent_alert BOOLEAN;
+    v_burst_detected BOOLEAN;
 BEGIN
     v_booth_manager_email := auth.jwt()->>'email';
     IF v_booth_manager_email IS NULL THEN
@@ -155,10 +174,15 @@ BEGIN
         RETURN jsonb_build_object('status', 'ERROR_STUDENT_NOT_FOUND', 'message', '학생이 먼저 학번과 이름으로 참여해 주세요.');
     END IF;
 
-    -- 부스 이름 조회
-    SELECT name INTO v_club_name
+    -- Coordinate granting, pause/resume and cancellation for the same booth.
+    PERFORM pg_advisory_xact_lock(329471, hashtext(v_club_id));
+    SELECT name, stamp_grants_paused_by_alert IS NOT NULL INTO v_club_name, v_grants_paused
     FROM public.clubs
     WHERE club_id = v_club_id;
+
+    IF v_grants_paused THEN
+        RETURN jsonb_build_object('status', 'ERROR_BOOTH_PAUSED', 'message', '이 부스의 지급이 정지되었습니다. 총괄 관리자에게 문의해 주세요.');
+    END IF;
 
     -- UNIQUE 제약과 ON CONFLICT로 동시 요청도 한 번만 적립합니다.
     INSERT INTO public.stamps (student_id, club_id)
@@ -175,8 +199,22 @@ BEGIN
         );
     END IF;
 
-    INSERT INTO public.stamp_logs (student_id, club_id, status)
-    VALUES (v_student_email, v_club_id, 'SUCCESS');
+    v_audit_at := clock_timestamp();
+
+    SELECT count(DISTINCT student_id) FILTER (WHERE student_id <> v_student_email) + 1,
+      COALESCE(bool_or(burst_count IS NOT NULL), false)
+    INTO v_recent_grants, v_recent_alert
+    FROM public.stamp_logs
+    WHERE club_id = v_club_id AND status = 'SUCCESS'
+      AND created_at > v_audit_at - make_interval(secs => v_burst_window)
+      AND created_at <= v_audit_at;
+
+    v_burst_detected := v_recent_grants >= v_burst_threshold AND NOT v_recent_alert;
+    INSERT INTO public.stamp_logs
+      (student_id, club_id, status, created_at, stamp_id, burst_count, burst_window_seconds)
+    VALUES (v_student_email, v_club_id, 'SUCCESS', v_audit_at, v_inserted_id,
+      CASE WHEN v_burst_detected THEN v_recent_grants END,
+      CASE WHEN v_burst_detected THEN v_burst_window END);
 
     SELECT COUNT(*) INTO v_total_stamps FROM public.stamps WHERE student_id = v_student_email;
 
@@ -600,7 +638,8 @@ BEGIN
   SELECT jsonb_build_object(
     'stamps', (SELECT count(*) FROM public.stamps),
     'participants', (SELECT count(DISTINCT student_id) FROM public.stamps),
-    'failed', (SELECT count(*) FROM public.stamp_logs WHERE status <> 'SUCCESS'),
+    'failed', (SELECT count(*) FROM public.stamp_logs
+      WHERE status NOT IN ('SUCCESS', 'GRANTS_PAUSED', 'GRANTS_RESUMED', 'GRANTS_REVOKED')),
     'counts', COALESCE((SELECT jsonb_agg(row_to_json(c) ORDER BY c.first_id) FROM
       (SELECT club_id, count(*) AS count, min(id) AS first_id FROM public.stamps GROUP BY club_id) c), '[]'::jsonb)
   ) INTO payload;
@@ -640,17 +679,149 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.revoke_stamp_rows(
+  p_club_id TEXT, p_stamp_ids BIGINT[], p_related_alert_id BIGINT
+)
+RETURNS INTEGER LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  affected INTEGER;
+  students TEXT[];
+  actor TEXT := auth.jwt()->>'email';
+  revoked_time TIMESTAMPTZ;
+BEGIN
+  PERFORM pg_advisory_xact_lock(329471, hashtext(p_club_id));
+  revoked_time := clock_timestamp();
+
+  WITH removed AS (
+    DELETE FROM public.stamps
+      WHERE club_id = p_club_id AND id = ANY(p_stamp_ids)
+      RETURNING id, student_id
+  ), marked AS (
+    UPDATE public.stamp_logs log SET revoked_at = revoked_time, revoked_by = actor
+      FROM removed
+      WHERE log.stamp_id = removed.id AND log.student_id = removed.student_id
+        AND log.club_id = p_club_id AND log.status = 'SUCCESS' AND log.revoked_at IS NULL
+      RETURNING log.id
+  )
+  SELECT count(*), array_agg(student_id ORDER BY student_id) INTO affected, students FROM removed;
+
+  IF affected > 0 THEN
+    INSERT INTO public.stamp_logs
+      (student_id, club_id, status, created_at, related_alert_id, affected_count, affected_students)
+      VALUES (actor, p_club_id, 'GRANTS_REVOKED', revoked_time, p_related_alert_id, affected, students);
+  END IF;
+  RETURN affected;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.revoke_booth_stamp(p_club_id TEXT, p_stamp_id BIGINT)
+RETURNS INTEGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF public.get_my_role() IS DISTINCT FROM 'L3' THEN
+    RAISE EXCEPTION 'Approved administrator required' USING ERRCODE = '42501';
+  END IF;
+  RETURN public.revoke_stamp_rows(p_club_id, ARRAY[p_stamp_id], NULL);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.review_stamp_burst(
+  p_alert_id BIGINT, p_action TEXT DEFAULT 'view', p_log_ids BIGINT[] DEFAULT NULL
+)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  alert_log public.stamp_logs%ROWTYPE;
+  window_start TIMESTAMPTZ;
+  target_ids BIGINT[];
+  stamp_ids BIGINT[];
+  audit_status TEXT;
+  affected INTEGER := 0;
+  details JSONB;
+BEGIN
+  IF public.get_my_role() IS DISTINCT FROM 'L3' THEN
+    RAISE EXCEPTION 'Approved administrator required' USING ERRCODE = '42501';
+  END IF;
+  IF p_action IS NULL OR p_action NOT IN ('view', 'pause', 'resume', 'revoke') THEN
+    RAISE EXCEPTION 'Unknown review action' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO alert_log FROM public.stamp_logs
+    WHERE id = p_alert_id AND status = 'SUCCESS' AND burst_count IS NOT NULL AND burst_window_seconds > 0;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Detection record not found' USING ERRCODE = '22023';
+  END IF;
+  window_start := alert_log.created_at - make_interval(secs => alert_log.burst_window_seconds);
+
+  IF p_action <> 'view' THEN
+    PERFORM pg_advisory_xact_lock(329471, hashtext(alert_log.club_id));
+  END IF;
+
+  IF p_action IN ('pause', 'resume') THEN
+    UPDATE public.clubs
+      SET stamp_grants_paused_by_alert = CASE WHEN p_action = 'pause' THEN alert_log.id END
+      WHERE club_id = alert_log.club_id
+        AND (stamp_grants_paused_by_alert IS NULL) = (p_action = 'pause');
+    GET DIAGNOSTICS affected = ROW_COUNT;
+    audit_status := CASE WHEN p_action = 'pause' THEN 'GRANTS_PAUSED' ELSE 'GRANTS_RESUMED' END;
+  ELSIF p_action = 'revoke' THEN
+    SELECT array_agg(id) INTO target_ids
+      FROM public.stamp_logs
+      WHERE club_id = alert_log.club_id AND status = 'SUCCESS' AND stamp_id IS NOT NULL
+        AND created_at > window_start AND created_at <= alert_log.created_at AND id <= alert_log.id;
+    IF COALESCE(cardinality(p_log_ids), 0) = 0 OR NOT COALESCE(p_log_ids <@ target_ids, false) THEN
+      RAISE EXCEPTION 'Selected grants are outside this detection record' USING ERRCODE = '22023';
+    END IF;
+
+    SELECT array_agg(stamp.id) INTO stamp_ids
+      FROM public.stamp_logs log
+      JOIN public.stamps stamp ON stamp.id = log.stamp_id
+        AND stamp.club_id = log.club_id AND stamp.student_id = log.student_id
+      WHERE log.id = ANY(p_log_ids) AND log.revoked_at IS NULL;
+    affected := public.revoke_stamp_rows(alert_log.club_id, stamp_ids, alert_log.id);
+  END IF;
+
+  IF audit_status IS NOT NULL AND affected > 0 THEN
+    INSERT INTO public.stamp_logs (student_id, club_id, status, created_at, related_alert_id, affected_count)
+      VALUES (auth.jwt()->>'email', alert_log.club_id, audit_status, clock_timestamp(), alert_log.id, affected);
+  END IF;
+
+  SELECT jsonb_build_object(
+    'alert_id', alert_log.id::text, 'club_id', club.club_id, 'club_name', club.name,
+    'paused_alert_id', club.stamp_grants_paused_by_alert::text,
+    'window_start', window_start, 'detected_at', alert_log.created_at, 'affected_count', affected,
+    'grants', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'log_id', log.id::text, 'student_id', split_part(log.student_id, '@', 1),
+        'student_name', student.name, 'granted_at', log.created_at,
+        'revoked_at', log.revoked_at, 'can_revoke', stamp.id IS NOT NULL AND log.revoked_at IS NULL
+      ) ORDER BY log.created_at, log.id)
+      FROM public.stamp_logs log
+      LEFT JOIN public.stamps stamp ON stamp.id = log.stamp_id
+        AND stamp.club_id = log.club_id AND stamp.student_id = log.student_id
+      LEFT JOIN public.users student ON student.student_id = log.student_id AND student.role = 'L1'
+      WHERE log.club_id = alert_log.club_id AND log.status = 'SUCCESS'
+        AND log.created_at > window_start AND log.created_at <= alert_log.created_at AND log.id <= alert_log.id
+    ), '[]'::jsonb)
+  ) INTO details
+  FROM public.clubs club WHERE club.club_id = alert_log.club_id;
+  RETURN details;
+END;
+$$;
+
 REVOKE ALL ON FUNCTION public.get_my_role(), public.get_my_club(), public.handle_new_user(),
   public.get_stamp_leaderboard(INT), public.get_my_rank(TEXT), public.get_student_stamps(TEXT),
   public.register_student(TEXT, TEXT), public.booth_grant_stamp(TEXT),
   public.get_club_leaderboard(), public.get_stamp_podium(),
-  public.get_admin_metrics(), public.get_admin_ranking() FROM PUBLIC, anon, authenticated;
+  public.get_admin_metrics(), public.get_admin_ranking(),
+  public.review_stamp_burst(BIGINT, TEXT, BIGINT[]), public.revoke_booth_stamp(TEXT, BIGINT),
+  public.revoke_stamp_rows(TEXT, BIGINT[], BIGINT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_my_role(), public.get_my_club() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_stamp_leaderboard(INT), public.get_my_rank(TEXT),
   public.get_student_stamps(TEXT), public.register_student(TEXT, TEXT),
   public.get_club_leaderboard(), public.get_stamp_podium() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.booth_grant_stamp(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_admin_metrics(), public.get_admin_ranking() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.review_stamp_burst(BIGINT, TEXT, BIGINT[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.revoke_booth_stamp(TEXT, BIGINT) TO authenticated;
 
 -- ====================================================================
 -- 7. Realtime Publication 설정

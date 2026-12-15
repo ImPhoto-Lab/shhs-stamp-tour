@@ -459,11 +459,16 @@
       const refreshVisibleRank = () => {
         if (!document.hidden) void refreshBoothRank();
       };
+      const refreshOnReturn = () => {
+        if (document.hidden) return;
+        refreshVisibleRank();
+        void refreshMetrics();
+      };
       const rankTimer = setInterval(refreshVisibleRank, rankRefreshMs);
-      document.addEventListener("visibilitychange", refreshVisibleRank);
+      document.addEventListener("visibilitychange", refreshOnReturn);
       stops.push(() => {
         clearInterval(rankTimer);
-        document.removeEventListener("visibilitychange", refreshVisibleRank);
+        document.removeEventListener("visibilitychange", refreshOnReturn);
       });
 
       // 실시간 스탬프 감시

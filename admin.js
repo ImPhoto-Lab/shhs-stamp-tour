@@ -21,23 +21,51 @@
     toast,
   } = ui;
 
+  const burstTitle = "이상 지급 감지";
+  const reviewStatusLabels = {
+    GRANTS_PAUSED: "지급 정지", GRANTS_RESUMED: "지급 재개", GRANTS_REVOKED: "지급 취소",
+  };
+  const grantFailureLabels = { ALREADY_STAMPED: "중복 지급", ERROR_EXPIRED_CODE: "코드 만료" };
+
+  function burstButton(id, label, className = "ft-log-badge alert", beforeId = "") {
+    return `<button type="button" class="${className}" data-action="review-burst" data-alert="${E(id)}" data-before="${E(beforeId)}">${label}</button>`;
+  }
+
+  function burstHistoryButton(boothId, label, className = "ft-link-button", beforeId = "") {
+    return `<button type="button" class="${className}" data-action="burst-history" data-booth="${E(boothId)}" data-before="${E(beforeId)}">${label}</button>`;
+  }
+
+  function stampHistoryButton(boothId, label, className = "ft-link-button", studentId = "", beforeId = "") {
+    return `<button type="button" class="${className}" data-action="stamp-history" data-booth="${E(boothId)}" data-student="${E(studentId)}" data-before="${E(beforeId)}">${label}</button>`;
+  }
+
   function logRows() {
     const warning = state.logsError ? `<div class="ft-alert" role="alert">${E(state.logsError)}<button type="button" class="ft-link-button" data-action="retry">다시 시도</button></div>` : "";
     if (!logs.length)
-      return warning || `<div class="ft-empty">${I("inbox")}<p>${state.logsCleared ? "현재 화면의 기록을 비웠어요." : "아직 인증 기록이 없어요."}</p></div>`;
+      return warning || `<div class="ft-empty">${I("inbox")}<p>${state.logsCleared ? "화면을 비웠어요." : "아직 지급 기록이 없어요."}</p></div>`;
     const shown = state.logsExpanded ? logs : logs.slice(0, 6);
-    return `${warning}${shown.map((l) => `<div class="ft-log-row"><span class="ft-log-time">${E(l.time)}</span><div><div class="ft-log-top"><b>${E(booths.find(booth => booth.id === l.club_id)?.name || l.club_id || "시스템")}</b><span class="ft-log-badge ${l.ok ? "" : "fail"}">${l.ok ? "적립 완료" : "인증 실패"}</span></div><span class="ft-log-message">${E(l.message)}</span></div></div>`).join("")}${logs.length > 6 ? `<button type="button" class="ft-link-button cursor-interaction" style="width:100%;margin-top:9px" data-action="expand-logs">${state.logsExpanded ? "기록 접기" : `이전 기록 ${logs.length - 6}건 더 보기`}${I(state.logsExpanded ? "chevron-up" : "chevron-down")}</button>` : ""}`;
+    const rows = shown.map(log => {
+      const actionLabel = reviewStatusLabels[log.status];
+      const badge = log.burst_count ? burstButton(log.id, burstTitle)
+        : actionLabel && log.related_alert_id ? burstButton(log.related_alert_id, actionLabel)
+        : actionLabel ? `<span class="ft-log-badge alert">${actionLabel}</span>`
+        : log.revoked_at ? '<span class="ft-log-badge alert">취소된 지급</span>'
+        : `<span class="ft-log-badge ${log.status === "SUCCESS" ? "" : "fail"}">${log.status === "SUCCESS" ? "지급 완료" : "지급 실패"}</span>`;
+      const boothName = booths.find(booth => booth.id === log.club_id)?.name || log.club_id || "시스템";
+      return `<div class="ft-log-row"><span class="ft-log-time">${E(log.time)}</span><div><div class="ft-log-top"><b>${E(boothName)}</b>${badge}</div><span class="ft-log-message">${E(log.message)}</span></div></div>`;
+    }).join("");
+    return `${warning}${rows}${logs.length > 6 ? `<button type="button" class="ft-link-button cursor-interaction" style="width:100%;margin-top:9px" data-action="expand-logs">${state.logsExpanded ? "기록 접기" : `이전 기록 ${logs.length - 6}건 더 보기`}${I(state.logsExpanded ? "chevron-up" : "chevron-down")}</button>` : ""}`;
   }
 
   function boothRows(counts) {
-    return booths.map((booth, i) => `
+    return ui.orderedBooths().map(({ booth, index: i }) => `
       <div class="ft-admin-booth">
         <div class="ft-admin-booth-left">
           <span class="ft-admin-booth-icon" style="background:${colors[i % 4]}">${I(booth.icon)}</span>
-          <div><h3>${E(booth.name)}</h3><small>${E(booth.location)}</small></div>
+          <div><h3>${E(booth.name)}</h3><small>${E(booth.location)}${booth.pausedAlertId ? " · 지급 정지 중" : ""}</small></div>
         </div>
         <div class="ft-admin-booth-actions">
-          <div class="ft-admin-booth-count">${counts[i] ?? "—"}명<small>적립 완료</small></div>
+          <div class="ft-admin-booth-count">${counts[i] ?? "—"}명<small>지급 완료</small></div>
           <button type="button" class="ft-link-button" data-action="edit-booth" data-booth="${E(booth.id)}" aria-label="${E(booth.name)} 관리">관리</button>
         </div>
       </div>`).join("");
@@ -48,18 +76,18 @@
     const adConf = window.APP_CONFIG?.admin || {};
     const festConf = window.APP_CONFIG?.festival || {};
 
-    const title = adConf.title || "오늘의 축제, <span class=\"ft-highlight\">한눈에.</span>";
-    const desc = adConf.desc || "학생들의 방문과 도장 적립 현황을 확인해요.";
+    const title = adConf.title || "운영 현황";
+    const desc = adConf.desc || "부스별 도장 지급과 학생 참여를 확인해요.";
     const sticker = festConf.adminHeaderSticker || "GOOD<br>CLUB DAY!";
-    const metricStamps = adConf.metricTotalStamps || "전체 도장 적립";
-    const metricParts = adConf.metricParticipants || "도장 참여 학생";
-    const metricFail = adConf.metricFailed || "인증 실패 기록";
-    const boothTitle = adConf.boothStatusTitle || "부스별 도장 현황";
-    const auditTitle = adConf.auditLogTitle || "최근 인증 기록";
+    const metricStamps = adConf.metricTotalStamps || "전체 도장 지급";
+    const metricParts = adConf.metricParticipants || "참여 학생";
+    const metricFail = adConf.metricFailed || "지급 실패";
+    const boothTitle = adConf.boothStatusTitle || "부스별 지급 현황";
+    const auditTitle = adConf.auditLogTitle || "최근 지급 기록";
 
-    return `<div class="ft-admin-heading"><div><span class="ft-eyebrow">${E(config.eventName)} · 운영 현황</span><h1>${title}</h1><p>${E(desc)}</p><button type="button" class="ft-secondary ft-guidance-manage" data-action="manage-guidance">${I("megaphone")}안내문구 관리</button></div><span class="ft-header-sticker" aria-hidden="true">${sticker}</span></div><section class="ft-metrics" aria-label="행사 주요 지표">${[
+    return `<div class="ft-admin-heading"><div><span class="ft-eyebrow">${E(config.eventName)}</span><h1>${title}</h1><p>${E(desc)}</p><button type="button" class="ft-secondary ft-guidance-manage" data-action="manage-guidance">${I("megaphone")}안내 문구 관리</button></div><span class="ft-header-sticker" aria-hidden="true">${sticker}</span></div><section class="ft-metrics" aria-label="행사 주요 지표">${[
       [t.stamps, "건", metricStamps, "stamp"],
-      [booths.length, "개", "등록된 부스", "store"],
+      [booths.length, "개", "부스 수", "store"],
       [t.participants, "명", metricParts, "users"],
       [t.failed, "건", metricFail, "shield-alert"],
     ]
@@ -69,7 +97,7 @@
       )
       .join(
         "",
-      )}</section><div class="ft-dashboard-grid"><section class="ft-admin-box"><div class="ft-section-heading"><h2>${E(boothTitle)}</h2><button type="button" class="ft-secondary" data-action="add-booth">${I("plus")}부스 추가</button></div>${boothRows(t.counts)}</section><section class="ft-admin-box"><div class="ft-section-heading"><h2>${E(auditTitle)}</h2><button type="button" class="ft-link-button cursor-interaction" data-action="clear-logs">화면 비우기</button></div>${logRows()}</section></div><p class="ft-admin-note">참여 학생은 도장을 한 번 이상 적립한 학생 수예요. 인증 실패 기록에는 중복 적립·만료 코드도 포함됩니다.</p>`;
+      )}</section><div class="ft-dashboard-grid"><section class="ft-admin-box"><div class="ft-section-heading ft-booth-heading"><h2>${E(boothTitle)}</h2><div class="ft-booth-heading-actions">${ui.boothSortControls()}<button type="button" class="ft-secondary" data-action="add-booth">${I("plus")}부스 추가</button></div></div>${boothRows(t.counts)}</section><section class="ft-admin-box"><div class="ft-section-heading"><h2>${E(auditTitle)}</h2><button type="button" class="ft-link-button cursor-interaction" data-action="clear-logs">화면 비우기</button></div>${logRows()}</section></div><p class="ft-admin-note">참여 학생은 도장을 한 개 이상 받은 학생 수예요.</p>`;
   }
 
   function mobileRankRows() {
@@ -104,7 +132,7 @@
     const adConf = window.APP_CONFIG?.admin || {};
     const placeholder = adConf.searchPlaceholder || "학번 또는 이름으로 검색";
 
-    return `${state.rankingLoading ? `<p class="ft-small-note" role="status">랭킹을 불러오고 있어요…</p>` : ""}${state.rankingError ? `<p class="ft-alert" role="alert">${E(state.rankingError)}</p>` : ""}<div class="ft-admin-heading"><div><span class="ft-eyebrow">${E(config.eventName)} · 참여 학생</span><h1>반짝이는 도장 <span class="ft-highlight">랭킹</span></h1><p>학생별 적립 수와 최근 적립 시각을 확인해요.</p></div></div><div class="ft-admin-fame">${podium(true)}</div><div class="ft-admin-box"><div class="ft-search-row"><label class="ft-search" for="ft-admin-search">${I("search")}<input id="ft-admin-search" value="${E(state.search)}" placeholder="${E(placeholder)}" aria-label="참여 학생 검색"></label><span class="ft-chip">총 참여 학생 ${totals().participants}명</span><button type="button" class="ft-secondary cursor-interaction" data-action="refresh">${I("rotate-cw")}새로고침</button></div><div class="ft-ranking-table-wrap"><table class="ft-ranking-table"><thead><tr><th>순위</th><th>학번</th><th>이름</th><th>도장 수</th><th>최근 적립</th></tr></thead><tbody id="ft-desktop-ranking-body">${adminTableRows()}</tbody></table></div><div class="ft-mobile-rank" id="ft-mobile-ranking-body">${mobileRankRows()}</div><p class="ft-admin-note">도장 수 내림차순, 동점이면 마지막 적립 시각이 빠른 순서예요. 상위 3명은 전체 랭킹 기준입니다.</p></div>`;
+    return `${state.rankingLoading ? `<p class="ft-small-note" role="status">랭킹을 불러오고 있어요…</p>` : ""}${state.rankingError ? `<p class="ft-alert" role="alert">${E(state.rankingError)}</p>` : ""}<div class="ft-admin-heading"><div><span class="ft-eyebrow">${E(config.eventName)} </span><h1>학생 랭킹</h1><p>학생별 적립 수와 최근 적립 시각을 확인해요.</p></div></div><div class="ft-admin-fame">${podium(true)}</div><div class="ft-admin-box"><div class="ft-search-row"><label class="ft-search" for="ft-admin-search">${I("search")}<input id="ft-admin-search" value="${E(state.search)}" placeholder="${E(placeholder)}" aria-label="참여 학생 검색"></label><span class="ft-chip">총 참여 학생 ${totals().participants}명</span><button type="button" class="ft-secondary cursor-interaction" data-action="refresh">${I("rotate-cw")}새로고침</button></div><div class="ft-ranking-table-wrap"><table class="ft-ranking-table"><thead><tr><th>순위</th><th>학번</th><th>이름</th><th>도장 수</th><th>최근 적립</th></tr></thead><tbody id="ft-desktop-ranking-body">${adminTableRows()}</tbody></table></div><div class="ft-mobile-rank" id="ft-mobile-ranking-body">${mobileRankRows()}</div><p class="ft-admin-note">도장 수가 같으면 마지막 적립 시각이 빠른 학생이 앞에 표시돼요.</p></div>`;
   }
 
   function admin() {
@@ -116,7 +144,7 @@
     const creditsLabel = mConf.credits || "크레딧";
     const copyright = window.APP_CONFIG?.festival?.copyright || "";
 
-    return `<article class="ft-admin-app ${desktop ? "ft-admin-desktop" : ""}">${desktop ? "" : statusbar()}<header class="ft-admin-top"><div class="ft-brand"><span class="ft-brandmark">${I("sparkles")}</span><div><span class="ft-header-label">총괄 관리자</span>${E(config.eventName)}</div></div><button type="button" class="ft-secondary cursor-interaction" data-action="logout">${I("log-out")}로그아웃</button></header><div class="ft-admin-layout"><nav class="ft-sidebar" aria-label="관리자 메뉴">${desktop ? '<p class="ft-sidebar-label">운영 공간</p>' : ""}<button type="button" class="cursor-interaction" data-action="admin-tab" data-tab="dashboard" ${state.adminTab === "dashboard" ? 'aria-current="page"' : ""}>${I("layout-dashboard")}${E(tabDashboard)}</button><button type="button" class="cursor-interaction" data-action="admin-tab" data-tab="ranking" ${state.adminTab === "ranking" ? 'aria-current="page"' : ""}>${I("trophy")}${E(tabRanking)}</button><button type="button" class="cursor-interaction" data-action="credits">${I("heart-handshake")}${E(creditsLabel)}</button>${desktop ? `<div class="ft-sidebar-footer"><span>${I("sparkles")}</span><b>함께 만드는<br>반짝이는 하루.</b><p>CLUB FESTIVAL<br>운영진 전용</p></div>` : ""}</nav><main class="ft-admin-main">${state.adminTab === "ranking" ? adminRanking() : dashboard()}<p class="ft-small-note">${E(copyright)}</p></main></div>${desktop ? "" : ""}</article>`;
+    return `<article class="ft-admin-app ${desktop ? "ft-admin-desktop" : ""}">${desktop ? "" : statusbar()}<header class="ft-admin-top"><div class="ft-brand"><span class="ft-brandmark">${I("sparkles")}</span><div><span class="ft-header-label">총괄 관리자</span>${E(config.eventName)}</div></div><button type="button" class="ft-secondary cursor-interaction" data-action="logout">${I("log-out")}로그아웃</button></header><div class="ft-admin-layout"><nav class="ft-sidebar" aria-label="관리자 메뉴">${desktop ? '<p class="ft-sidebar-label">운영 공간</p>' : ""}<button type="button" class="cursor-interaction" data-action="admin-tab" data-tab="dashboard" ${state.adminTab === "dashboard" ? 'aria-current="page"' : ""}>${I("layout-dashboard")}${E(tabDashboard)}</button><button type="button" class="cursor-interaction" data-action="admin-tab" data-tab="ranking" ${state.adminTab === "ranking" ? 'aria-current="page"' : ""}>${I("trophy")}${E(tabRanking)}</button><button type="button" class="cursor-interaction" data-action="credits">${I("heart-handshake")}${E(creditsLabel)}</button>${desktop ? `<div class="ft-sidebar-footer"><span>${I("sparkles")}</span><b>함께 만드는<br>반짝이는 하루.</b><p>CLUB FESTIVAL<br>총괄 관리자 전용</p></div>` : ""}</nav><main class="ft-admin-main">${state.adminTab === "ranking" ? adminRanking() : dashboard()}<p class="ft-small-note">${E(copyright)}</p></main></div>${desktop ? "" : ""}</article>`;
   }
 
 
@@ -127,20 +155,150 @@
   const guidanceKinds = { notice: "공지사항", prize: "경품 안내" };
   let guidance = [];
 
+  async function openStampHistory(booth, studentId = "", beforeId = "") {
+    const ticket = epoch;
+    ui.showModal("지급 기록", '<p role="status">지급 기록을 불러오고 있어요.</p>');
+    const pending = root.querySelector(".ft-layer");
+    try {
+      const history = await service.boothStampHistory(booth.id, studentId, beforeId);
+      if (!active || ticket !== epoch || !pending?.isConnected) return;
+      const rows = history.records.map(stamp => {
+        const student = stamp.student_id.split("@")[0];
+        const studentLabel = stamp.student_name ? `${stamp.student_name} · ${student}` : student;
+        return `<li>
+          <div><strong>${E(studentLabel)}</strong><small>${E(new Date(stamp.created_at).toLocaleString("ko-KR"))}</small></div>
+          <button type="button" class="ft-link-button ft-admin-delete" data-action="confirm-stamp-revoke"
+            data-booth="${E(booth.id)}" data-stamp="${E(stamp.id)}" data-label="${E(studentLabel)}"
+            data-student="${E(studentId)}" data-before="${E(beforeId)}">지급 취소</button>
+        </li>`;
+      }).join("");
+      ui.showModal("지급 기록", `
+        <p><strong>${E(booth.name)}</strong></p>
+        <form class="ft-form ft-stamp-history-search" data-form="search-stamp-history" data-booth="${E(booth.id)}">
+          <label for="ft-stamp-history-student">학번
+            <input id="ft-stamp-history-student" name="student" value="${E(studentId)}" maxlength="10" placeholder="학번 입력">
+          </label>
+          <button type="submit" class="ft-secondary">검색</button>
+          <div class="ft-error" role="alert"></div>
+        </form>
+        ${rows ? `<ul class="ft-burst-history">${rows}</ul>` : '<p class="ft-small-note">조회된 지급 기록이 없어요.</p>'}
+        <div class="ft-burst-history-nav">
+          <button type="button" class="ft-link-button" data-action="edit-booth" data-booth="${E(booth.id)}">부스 정보</button>
+          ${burstHistoryButton(booth.id, "감지 기록")}
+          ${studentId || beforeId ? stampHistoryButton(booth.id, "전체 지급 기록") : ""}
+          ${history.nextBeforeId ? stampHistoryButton(booth.id, "이전 기록", "ft-link-button", studentId, history.nextBeforeId) : ""}
+        </div>`);
+    } catch (error) {
+      if (active && ticket === epoch && pending?.isConnected) {
+        ui.showModal("지급 기록", `<p role="alert">${E(error.message)}</p>
+          ${stampHistoryButton(booth.id, "다시 시도", "ft-secondary", studentId, beforeId)}`);
+      }
+    }
+  }
+
+  function confirmStampRevoke(booth, { stamp, label, student, before }) {
+    ui.showModal("지급 취소", `
+      <p><strong>${E(label)}</strong> 학생의 <strong>${E(booth.name)}</strong> 도장을 취소할까요?</p>
+      <p class="ft-small-note">도장판과 랭킹에서 빠지고, 지급 기록에 취소 이력이 남아요.</p>
+      <form data-form="revoke-stamp" data-booth="${E(booth.id)}" data-stamp="${E(stamp)}"
+        data-student="${E(student)}" data-before="${E(before)}">
+        <div class="ft-error" role="alert"></div>
+        <button type="submit" class="ft-secondary ft-admin-delete">지급 취소 확인</button>
+        ${stampHistoryButton(booth.id, "돌아가기", "ft-link-button", student, before)}
+      </form>`);
+  }
+
+  async function openBurstHistory(booth, beforeId) {
+    const ticket = epoch;
+    ui.showModal("감지 기록", '<p role="status">감지 기록을 불러오고 있어요.</p>');
+    const pending = root.querySelector(".ft-layer");
+    try {
+      const history = await service.boothBurstHistory(booth.id, beforeId);
+      if (!active || ticket !== epoch || !pending?.isConnected) return;
+      const rows = history.records.map(entry => `
+        <li>
+          <div><strong>${E(new Date(entry.created_at).toLocaleString("ko-KR"))}</strong>
+            <small>${E(entry.burst_window_seconds)}초 안에 도장 ${E(entry.burst_count)}건 지급</small>
+          </div>
+          ${burstButton(entry.id, "기록 열기", "ft-link-button", beforeId)}
+        </li>`).join("");
+      ui.showModal("감지 기록", `
+        <p><strong>${E(booth.name)}</strong>${booth.pausedAlertId ? " · 지급 정지 중" : ""}</p>
+        ${rows ? `<ul class="ft-burst-history">${rows}</ul>` : '<p class="ft-small-note">이 부스의 감지 기록이 없어요.</p>'}
+        <div class="ft-burst-history-nav">
+          <button type="button" class="ft-link-button" data-action="edit-booth" data-booth="${E(booth.id)}">부스 정보</button>
+          ${stampHistoryButton(booth.id, "지급 기록")}
+          ${beforeId ? burstHistoryButton(booth.id, "최신 기록") : ""}
+          ${history.nextBeforeId ? burstHistoryButton(booth.id, "이전 기록", "ft-link-button", history.nextBeforeId) : ""}
+        </div>`);
+    } catch (error) {
+      if (active && ticket === epoch && pending?.isConnected) {
+        ui.showModal("감지 기록", `<p role="alert">${E(error.message)}</p>
+          ${burstHistoryButton(booth.id, "다시 시도", "ft-secondary", beforeId)}`);
+      }
+    }
+  }
+
+  function showBurstReview(review, beforeId) {
+    const id = E(review.alert_id);
+    const context = `data-alert="${id}" data-before="${E(beforeId)}"`;
+    const paused = Boolean(review.paused_alert_id);
+    const time = value => new Date(value).toLocaleTimeString("ko-KR");
+    const grantRows = review.grants.map(grant => {
+      const detail = grant.revoked_at ? `취소 완료 · ${time(grant.revoked_at)}`
+        : grant.can_revoke ? time(grant.granted_at) : "연결된 도장 없음";
+      const control = grant.can_revoke ? `<input type="checkbox" name="logId" value="${E(grant.log_id)}">` : "";
+      return `<label class="ft-review-option">${control}<span>${E(grant.student_name || "이름 미등록")} · ${E(grant.student_id)}<small>${E(detail)}</small></span></label>`;
+    }).join("");
+    const canRevoke = review.grants.some(grant => grant.can_revoke);
+    ui.showModal(burstTitle, `
+      <p><strong>${E(review.club_name)}</strong> · ${paused ? "지급 정지 중" : "지급 가능"}</p>
+      <p class="ft-small-note">${E(time(review.window_start))} ~ ${E(time(review.detected_at))}</p>
+      <form data-form="review-burst" ${context} data-task="${paused ? "resume" : "pause"}">
+        <div class="ft-error" role="alert"></div>
+        <button type="submit" class="ft-secondary">${paused ? reviewStatusLabels.GRANTS_RESUMED : reviewStatusLabels.GRANTS_PAUSED}</button>
+      </form>
+      <form data-form="review-burst" ${context} data-task="revoke">
+        <fieldset class="ft-review-grants"><legend>감지 시간대의 지급 내역</legend>
+          ${grantRows || "<p>표시할 지급 내역이 없어요.</p>"}
+        </fieldset>
+        ${canRevoke ? `<label class="ft-review-option"><input type="checkbox" name="confirmed" required>
+          <span>선택한 도장이 도장판과 랭킹에서 빠지는 것을 확인했어요.</span>
+        </label>
+        <div class="ft-error" role="alert"></div>
+        <button type="submit" class="ft-secondary ft-admin-delete">선택한 지급 취소</button>` : ""}
+      </form>
+      <div class="ft-burst-history-nav">${burstHistoryButton(review.club_id, "감지 기록 목록", "ft-link-button", beforeId)}</div>`);
+  }
+
+  async function openBurstReview(id, beforeId) {
+    const ticket = epoch;
+    ui.showModal(burstTitle, '<p role="status">감지 기록을 불러오고 있어요.</p>');
+    const pending = root.querySelector(".ft-layer");
+    try {
+      const review = await service.reviewStampBurst(id);
+      if (active && ticket === epoch && pending?.isConnected) showBurstReview(review, beforeId);
+    } catch (error) {
+      if (active && ticket === epoch && pending?.isConnected) {
+        ui.showModal(burstTitle, `<p role="alert">${E(error.message)}</p>`);
+      }
+    }
+  }
+
   function showGuidanceList() {
     const rows = guidance.map(item => `
       <li class="ft-guidance-admin-row">
         <div><strong>${E(item.title)}</strong><small>${E(guidanceKinds[item.kind])} · ${item.published ? "공개" : "비공개"}</small></div>
         <button type="button" class="ft-link-button" data-action="edit-guidance" data-guidance="${E(item.id)}" aria-label="${E(item.title)} 수정">수정</button>
       </li>`).join("");
-    ui.showModal("안내문구 관리", `
-      <button type="button" class="ft-secondary" data-action="add-guidance">${I("plus")}안내 추가</button>
-      ${rows ? `<ul class="ft-guidance-admin-list">${rows}</ul>` : '<p class="ft-small-note">등록된 안내가 없습니다.</p>'}`);
+    ui.showModal("안내 문구 관리", `
+      <button type="button" class="ft-secondary" data-action="add-guidance">${I("plus")}안내 문구 추가</button>
+      ${rows ? `<ul class="ft-guidance-admin-list">${rows}</ul>` : '<p class="ft-small-note">아직 안내 문구가 없어요.</p>'}`);
   }
 
   async function openGuidanceList() {
     const ticket = epoch;
-    ui.showModal("안내문구 관리", '<p role="status">안내문구를 불러오는 중입니다.</p>');
+    ui.showModal("안내 문구 관리", '<p role="status">안내 문구를 불러오고 있어요.</p>');
     const pending = root.querySelector(".ft-layer");
     try {
       const rows = await service.eventGuidance(true);
@@ -149,13 +307,13 @@
       showGuidanceList();
     } catch (error) {
       if (active && ticket === epoch && pending?.isConnected) {
-        ui.showModal("안내문구 관리", `<p role="alert">${E(error.message)}</p><button type="button" class="ft-secondary" data-action="manage-guidance">다시 시도</button>`);
+        ui.showModal("안내 문구 관리", `<p role="alert">${E(error.message)}</p><button type="button" class="ft-secondary" data-action="manage-guidance">다시 시도</button>`);
       }
     }
   }
 
   function showGuidanceForm(item) {
-    ui.showModal(item ? "안내문구 수정" : "안내문구 추가", `
+    ui.showModal(item ? "안내 문구 수정" : "안내 문구 추가", `
       <form class="ft-form" data-form="event-guidance" data-guidance="${E(item?.id || "")}">
         <label for="ft-guidance-kind">종류
           <select id="ft-guidance-kind" name="kind">${Object.entries(guidanceKinds).map(([kind, label]) =>
@@ -183,6 +341,7 @@
     const id = E(booth?.id || "");
     const icon = booth?.icon || service.defaultBoothIcon;
     ui.showModal(booth ? "부스 정보" : "부스 추가", `
+      ${booth?.pausedAlertId ? '<p class="ft-booth-form-status">지급 정지 중</p>' : ""}
       <form class="ft-form" data-form="save-booth" data-booth="${id}">
         <label for="ft-manage-booth-id">부스 ID
           <input id="ft-manage-booth-id" name="id" value="${id}" required ${booth ? "readonly" : 'pattern="[a-z][a-z0-9\x5c-]{1,39}" maxlength="40" placeholder="예: shic" autocapitalize="none"'}>
@@ -204,9 +363,12 @@
           </span>
         </label>
         <div class="ft-error" role="alert"></div>
-        <button type="submit" class="ft-primary">${booth ? "변경 저장" : "부스 등록"}</button>
-        ${booth ? `<button type="button" class="ft-secondary" data-action="booth-operator" data-booth="${id}">운영진 계정 관리</button>` : ""}
-        ${booth ? `<button type="button" class="ft-link-button ft-admin-delete" data-action="confirm-delete-booth" data-booth="${id}">부스 삭제</button>` : ""}
+        <button type="submit" class="ft-primary">${booth ? "변경 저장" : "부스 추가"}</button>
+        ${booth ? `<div class="ft-booth-form-actions">
+          <button type="button" class="ft-secondary" data-action="booth-operator" data-booth="${id}">운영진 계정</button>
+          ${stampHistoryButton(booth.id, "지급 기록", "ft-secondary")}
+        </div>
+        <button type="button" class="ft-link-button ft-admin-delete ft-booth-delete-link" data-action="confirm-delete-booth" data-booth="${id}">부스 삭제</button>` : ""}
       </form>`);
   }
 
@@ -214,7 +376,7 @@
     const id = E(booth.id);
     ui.showModal("부스 삭제", `
       <p><strong>${E(booth.name)}</strong> (${id})을 삭제하시겠습니까?</p>
-      <p class="ft-small-note">운영진 계정이 연결되어 있거나 적립·인증 기록이 있는 부스는 삭제할 수 없습니다.</p>
+      <p class="ft-small-note">운영진 계정이 연결되어 있거나 지급 기록이 있는 부스는 삭제할 수 없어요.</p>
       <form class="ft-form" data-form="delete-booth" data-booth="${id}">
         <div class="ft-error" role="alert"></div>
         <button type="submit" class="ft-secondary ft-admin-delete">삭제 확인</button>
@@ -245,7 +407,7 @@
         + operatorForm(booth, operator.is_approved ? "disable" : "enable", operator.is_approved ? "계정 비활성화" : "계정 활성화");
       if (!operator.is_approved) form += operatorForm(booth, "unlink", "부스 연결 해제");
     }
-    else if (operator.role === "L2" && operator.club_id === null) form = operatorForm(booth, "link", "이 부스에 연결");
+    else if (operator.role === "L2" && operator.club_id === null) form = operatorForm(booth, "link", "부스 연결");
     else form = '<p class="ft-small-note">같은 ID가 다른 계정에 사용 중이에요.</p>';
     ui.showModal(`${booth.name} 운영진 계정`, `
       <p class="ft-small-note">로그인할 때 부스 목록에서 ${E(booth.name)}을 선택해 주세요.</p>
@@ -268,9 +430,25 @@
   function mergeLogs(records) {
     for (const row of records) {
       const key = row.id != null ? String(row.id) : `${row.created_at}|${row.student_id}|${row.club_id}|${row.status}`;
-      if (seenLogs.has(key)) continue;
+      if (seenLogs.has(key)) {
+        if (row.revoked_at) {
+          const existing = logs.find(log => String(log.id) === key);
+          if (existing) existing.revoked_at = row.revoked_at;
+        }
+        continue;
+      }
       seenLogs.add(key);
-      logs.push({ ...row, ok: row.status === "SUCCESS", time: new Date(row.created_at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }), message: row.status === "SUCCESS" ? `${String(row.student_id).split("@")[0]} 학생 도장 적립 완료` : `${String(row.student_id).split("@")[0]} 인증 결과: ${row.status}` });
+      const studentId = String(row.student_id).split("@")[0];
+      const actionLabel = reviewStatusLabels[row.status];
+      const message = actionLabel
+        ? `${studentId} 관리자 · ${row.status === "GRANTS_REVOKED"
+          ? `${row.affected_count}건 취소${!row.related_alert_id && row.affected_students?.[0] ? ` · 학번 ${row.affected_students[0].split("@")[0]}` : ""}`
+          : actionLabel}`
+        : row.burst_count
+        ? `${row.burst_window_seconds}초 안에 도장 ${row.burst_count}건 적립`
+        : `${studentId} 학생${grantFailureLabels[row.status] ? ` · ${grantFailureLabels[row.status]}` : ""}`;
+      const time = new Date(row.created_at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+      logs.push({ ...row, time, message });
     }
     logs.sort((a,b) => Date.parse(b.created_at)-Date.parse(a.created_at) || Number(b.id)-Number(a.id));
     if (logs.length > 200) logs.splice(200); // Display limit only; database records remain unchanged.
@@ -313,13 +491,17 @@
     try {
       const current = await service.staffAccess("L3");
       if (!current) { ui.navigate("portal.html?role=admin"); return; }
-      const clubs = await service.clubs();
+      const clubs = await service.clubs(true);
       booths.splice(0, booths.length, ...clubs);
       active = true; state.error = "";
       stops.push(service.watchStaff(current, terminate));
       // Subscribe before the initial query and merge by log ID to avoid gaps/duplicates.
       stops.push(service.watchAdmin(scheduleRefresh, record => {
         if (!active) return;
+        if (record.status === "GRANTS_PAUSED" || record.status === "GRANTS_RESUMED") {
+          const booth = booths.find(item => item.id === record.club_id);
+          if (booth) booth.pausedAlertId = record.status === "GRANTS_PAUSED" ? record.related_alert_id : null;
+        }
         state.logsCleared = false; mergeLogs([record]);
         if (state.ready && state.adminTab === "dashboard") render();
         scheduleRefresh();
@@ -340,7 +522,9 @@
     async onAction(action, button) {
       if (action === "retry") { if (active) { await Promise.all([loadLogs(), refreshData()]); render(); } else await init(); return; }
       if (!active) return;
-      if (action === "add-booth") {
+      if (action === "review-burst") {
+        await openBurstReview(button.dataset.alert, button.dataset.before);
+      } else if (action === "add-booth") {
         showBoothForm();
       } else if (action === "manage-guidance") {
         await openGuidanceList();
@@ -351,11 +535,14 @@
       } else if (action === "edit-guidance") {
         const item = guidance.find(entry => entry.id === button.dataset.guidance);
         if (item) showGuidanceForm(item);
-      } else if (action === "edit-booth" || action === "booth-operator" || action === "confirm-delete-booth") {
+      } else if (["edit-booth", "booth-operator", "confirm-delete-booth", "burst-history", "stamp-history", "confirm-stamp-revoke"].includes(action)) {
         const booth = booths.find(item => item.id === button.dataset.booth);
         if (!booth) return;
         if (action === "edit-booth") showBoothForm(booth);
         else if (action === "confirm-delete-booth") confirmBoothDeletion(booth);
+        else if (action === "burst-history") await openBurstHistory(booth, button.dataset.before);
+        else if (action === "stamp-history") await openStampHistory(booth, button.dataset.student, button.dataset.before);
+        else if (action === "confirm-stamp-revoke") confirmStampRevoke(booth, button.dataset);
         else await showOperatorForm(booth, button);
       } else if (action === "admin-tab") {
         state.adminTab = button.dataset.tab; state.search = ""; render();
@@ -368,17 +555,47 @@
       if (!active) return;
       const ticket = epoch;
       const data = new FormData(form);
-      if (form.dataset.form === "event-guidance") {
+      if (form.dataset.form === "search-stamp-history" || form.dataset.form === "revoke-stamp") {
+        const booth = booths.find(item => item.id === form.dataset.booth);
+        if (!booth) return;
+        if (form.dataset.form === "search-stamp-history") {
+          const student = String(data.get("student") || "").trim();
+          if (student && !/^[A-Za-z0-9]{4,10}$/.test(student)) throw new Error("학번을 확인해 주세요.");
+          await openStampHistory(booth, student);
+          return;
+        }
+        const cancelled = await service.revokeBoothStamp(booth.id, form.dataset.stamp);
+        if (!active || ticket !== epoch) return;
+        if (form.isConnected) await openStampHistory(booth, form.dataset.student, form.dataset.before);
+        toast(cancelled ? "도장 지급을 취소했어요." : "이미 취소되었거나 지급 기록이 없어요.");
+        await Promise.all([loadLogs(), refreshData()]);
+        if (active && ticket === epoch) render();
+      } else if (form.dataset.form === "review-burst") {
+        const task = form.dataset.task;
+        const selected = data.getAll("logId");
+        if (task === "revoke" && (!selected.length || !data.has("confirmed"))) {
+          throw new Error("취소할 도장을 선택하고 확인란을 체크해 주세요.");
+        }
+        const review = await service.reviewStampBurst(form.dataset.alert, task, task === "revoke" ? selected : null);
+        if (!active || ticket !== epoch) return;
+        const booth = booths.find(item => item.id === review.club_id);
+        if (booth) booth.pausedAlertId = review.paused_alert_id;
+        if (form.isConnected) showBurstReview(review, form.dataset.before);
+        toast(task === "revoke" ? `도장 ${review.affected_count}건을 취소했어요.`
+          : review.paused_alert_id ? "지급을 정지했어요." : "지급을 재개했어요.");
+        await Promise.all([loadLogs(), refreshData()]);
+        if (active && ticket === epoch) render();
+      } else if (form.dataset.form === "event-guidance") {
         const id = form.dataset.guidance;
         const kind = String(data.get("kind") || "");
         const title = String(data.get("title") || "").trim();
         const body = String(data.get("body") || "").trim();
-        if (!Object.hasOwn(guidanceKinds, kind) || !title || !body) throw new Error("종류, 제목, 내용을 입력해 주십시오.");
+        if (!Object.hasOwn(guidanceKinds, kind) || !title || !body) throw new Error("종류, 제목, 내용을 입력해 주세요.");
         const entry = await service.saveEventGuidance(id, { kind, title, body, published: data.get("visibility") === "published" });
         if (!active || ticket !== epoch) return;
         guidance = id ? guidance.map(item => item.id === id ? entry : item) : [entry, ...guidance];
         if (form.isConnected) showGuidanceList();
-        toast("안내문구를 저장했습니다.");
+        toast("안내 문구를 저장했어요.");
       } else if (form.dataset.form === "save-booth") {
         const editing = Boolean(form.dataset.booth);
         const id = form.dataset.booth || String(data.get("id") || "").trim();
@@ -400,7 +617,7 @@
         }
         if (form.isConnected) ui.closeModal();
         render();
-        toast(editing ? "부스 정보를 저장했어요." : "부스를 등록했어요. 관리에서 운영진 계정을 발급할 수 있어요.");
+        toast(editing ? "부스 정보를 저장했어요." : "부스를 추가했어요. 운영진 계정에서 계정을 발급할 수 있어요.");
       } else if (form.dataset.form === "delete-booth") {
         await service.deleteBooth(form.dataset.booth);
         if (!active || ticket !== epoch) return;
@@ -411,7 +628,7 @@
         }
         if (form.isConnected) ui.closeModal();
         render();
-        toast("부스를 삭제했습니다.");
+        toast("부스를 삭제했어요.");
       } else if (form.dataset.form === "manage-operator") {
         await service.manageBoothOperator(form.dataset.booth, form.dataset.task, data.get("password") ?? undefined);
         if (!active || ticket !== epoch) return;
