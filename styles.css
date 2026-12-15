@@ -1607,6 +1607,11 @@ button:disabled {
   display: block;
   color: var(--ft-muted);
 }
+#club-festival-suite .ft-review-select-all {
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ft-line);
+  font-weight: 650;
+}
 #club-festival-suite .ft-burst-history {
   max-height: 280px;
   overflow: auto;

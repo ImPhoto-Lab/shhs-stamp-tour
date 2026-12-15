@@ -260,6 +260,7 @@
       </form>
       <form data-form="review-burst" ${context} data-task="revoke">
         <fieldset class="ft-review-grants"><legend>감지 시간대의 지급 내역</legend>
+          ${canRevoke ? '<label class="ft-review-option ft-review-select-all"><input type="checkbox" data-select-all-grants><span>모두 선택</span></label>' : ""}
           ${grantRows || "<p>표시할 지급 내역이 없어요.</p>"}
         </fieldset>
         ${canRevoke ? `<label class="ft-review-option"><input type="checkbox" name="confirmed" required>
@@ -641,11 +642,22 @@
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
   init();
   root.addEventListener("change", (event) => {
-    const select = event.target;
-    if (select.id !== "ft-manage-booth-icon" || !Object.hasOwn(service.boothIcons, select.value)) return;
-    const preview = select.form.querySelector("[data-booth-icon-preview]");
-    preview.innerHTML = I(select.value);
-    ui.syncIcons();
+    const control = event.target;
+    if (control.id === "ft-manage-booth-icon" && Object.hasOwn(service.boothIcons, control.value)) {
+      const preview = control.form.querySelector("[data-booth-icon-preview]");
+      preview.innerHTML = I(control.value);
+      ui.syncIcons();
+    } else if (control.matches('.ft-review-grants [data-select-all-grants], .ft-review-grants input[name="logId"]')) {
+      const group = control.closest(".ft-review-grants");
+      const selectAll = group.querySelector("[data-select-all-grants]");
+      const grants = Array.from(group.querySelectorAll('input[name="logId"]:enabled'));
+      if (control === selectAll) {
+        grants.forEach(grant => { grant.checked = selectAll.checked; });
+      }
+      const checked = grants.filter(grant => grant.checked).length;
+      selectAll.checked = checked === grants.length;
+      selectAll.indeterminate = checked > 0 && checked < grants.length;
+    }
   });
   root.addEventListener("input", (event) => {
     if (event.target.id !== "ft-admin-search") return;
